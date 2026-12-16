@@ -27,6 +27,7 @@ export default function Activity() {
   const [editing, setEditing] = useState<Txn | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recat, setRecat] = useState(false);
+  const [selecting, setSelecting] = useState(false);
   const ai = useAI();
   const [sugBusy, setSugBusy] = useState(false);
   const [sugs, setSugs] = useState<CatSuggestion[] | null>(null);
@@ -153,6 +154,15 @@ export default function Activity() {
             <Sparkles size={17} /> {sugBusy ? "חושב…" : `סווג ${unsorted.length} עם Claude`}
           </button>
         )}
+        <button
+          className={`btn ${selecting ? "primary" : "ghost"}`}
+          onClick={() => {
+            setSelecting(!selecting);
+            setSel(new Set());
+          }}
+        >
+          {selecting ? "סיום בחירה" : "בחירה"}
+        </button>
         <button className="btn ghost" onClick={exportCsv} title="ייצוא ל-CSV">
           <Download size={18} /> CSV
         </button>
@@ -206,12 +216,16 @@ export default function Activity() {
                 await store.deleteTxns([...sel]);
                 toast(`נמחקו ${sel.size}`, { label: "בטל", run: () => store.undo() });
                 setSel(new Set());
+                setSelecting(false);
               }}
             >
               <Trash2 size={16} /> מחיקה
             </button>
+            <button className="btn sm ghost" onClick={() => setSel(new Set(list.map((t) => t.id)))}>
+              הכל ({list.length})
+            </button>
             <button className="btn sm ghost" onClick={() => setSel(new Set())}>
-              ביטול
+              ניקוי
             </button>
           </div>
         </div>
@@ -237,7 +251,13 @@ export default function Activity() {
                   <span className="money">{dayTotal ? ils(-dayTotal) : ""}</span>
                 </div>
                 {ts.map((t) => (
-                  <TxnRow key={t.id} t={t} onClick={() => setEditing(t)} selected={sel.has(t.id)} onSelect={() => toggle(t.id)} />
+                  <TxnRow
+                    key={t.id}
+                    t={t}
+                    onClick={() => (selecting ? toggle(t.id) : setEditing(t))}
+                    selected={sel.has(t.id)}
+                    onSelect={selecting ? () => toggle(t.id) : undefined}
+                  />
                 ))}
               </div>
             );
@@ -337,6 +357,7 @@ export default function Activity() {
                   await store.learn(ts.filter((t) => t.kind === "expense").map((t) => ({ merchant: t.merchant, category: c.id, necessity: CAT[c.id].necessity })));
                   setRecat(false);
                   setSel(new Set());
+                  setSelecting(false);
                   toast("עודכן", { label: "בטל", run: () => store.undo() });
                 }}
               >

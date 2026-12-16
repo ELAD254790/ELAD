@@ -133,3 +133,25 @@ export function chunkText(text: string, maxLines = 140): string[] {
   }
   return out;
 }
+
+// ------------------------------------------------------------------ images
+
+const SENDABLE = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+/** Claude takes PNG, JPEG, WebP and GIF. Anything else the browser can decode (HEIC on iPhone, BMP, TIFF) becomes a JPEG. */
+export async function normalizeImage(file: File): Promise<Blob> {
+  if (SENDABLE.includes(file.type)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0);
+    return await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("convert"))), "image/jpeg", 0.92));
+  } catch {
+    return file; // let the platform say if it cannot take it
+  }
+}

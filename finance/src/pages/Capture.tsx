@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers, FileText, Sheet as SheetIcon } from "lucide-react";
-import { ACCEPT, chunkText, fileKind, preparePdf, prepareSheet, type PreparedFile } from "../lib/files";
+import { ACCEPT, chunkText, fileKind, normalizeImage, preparePdf, prepareSheet, type PreparedFile } from "../lib/files";
 import { store, useData } from "../lib/store";
 import { useAI, useDictation, takeIntent } from "../lib/services";
 import { extract, draftToTxn, planJobs, type ExtractResult } from "../lib/ai";
@@ -144,7 +144,7 @@ export default function Capture() {
         else if (k === "sheet") {
           setJob(`קורא את ${f.name}`);
           prepared.push(await prepareSheet(f));
-        } else prepared.push({ name: f.name, kind: "image", images: [f] });
+        } else prepared.push({ name: f.name, kind: "image", images: [await normalizeImage(f)] });
       }
       const jobs = planJobs(prepared, ai.images ? ai.maxImages : 0, (t) => chunkText(t));
       if (!ai.images && jobs.some((j) => j.images.length)) throw new AIError("images_unavailable", aiMessage("images_unavailable"));
@@ -574,9 +574,7 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
       <button onClick={onEdit} style={{ all: "unset", cursor: "pointer", minWidth: 0 }}>
         <div className="li-title">{x.merchant}</div>
         <div className="meta">
-          <span className="chip plane">
-            <CatIcon id={x.category} size={13} /> {catLabel(x.category)}
-          </span>
+          <CatIcon id={x.category} size={14} />
           <span className="small muted num">{shortDate(x.date)}</span>
           {x.kind !== "expense" && <span className="chip">{KIND_LABEL[x.kind]}</span>}
           {x.installment && (
