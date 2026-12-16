@@ -213,7 +213,7 @@ export function Ring({ value, size = 132, label, sub, dark }: { value: number; s
   const v = Math.max(0, Math.min(100, value));
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`ציון ${Math.round(v)} מתוך 100`}>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={dark ? "rgba(255,255,255,.18)" : "var(--plane)"} strokeWidth={10} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={dark ? "color-mix(in srgb, var(--bg) 22%, transparent)" : "var(--plane)"} strokeWidth={10} />
       <circle
         cx={size / 2}
         cy={size / 2}
@@ -225,11 +225,11 @@ export function Ring({ value, size = 132, label, sub, dark }: { value: number; s
         strokeDasharray={`${(c * v) / 100} ${c}`}
         transform={`rotate(-90 ${size / 2} ${size / 2})`}
       />
-      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" className="ring-num" fontSize={size * 0.3} fill={dark ? "#fff" : "var(--ink)"} dy={sub ? -6 : 0}>
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" className="ring-num" fontSize={size * 0.3} fill={dark ? "var(--bg)" : "var(--ink)"} dy={sub ? -6 : 0}>
         {label ?? Math.round(v)}
       </text>
       {sub && (
-        <text x="50%" y="50%" textAnchor="middle" dy={size * 0.2} fontSize={12} fill={dark ? "rgba(255,255,255,.7)" : "var(--muted)"}>
+        <text x="50%" y="50%" textAnchor="middle" dy={size * 0.2} fontSize={12} fill={dark ? "var(--bg)" : "var(--muted)"} opacity={dark ? 0.7 : 1}>
           {sub}
         </text>
       )}

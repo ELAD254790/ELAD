@@ -1509,7 +1509,7 @@ td.num {
   unicode-bidi: isolate;
 }
 .welcome-art {
-  --brand-needle: #111110;
+  --brand-needle: var(--ink);
 }
 @media (max-width: 600px) {
   .chart text {
