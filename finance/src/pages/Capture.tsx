@@ -1,0 +1,699 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers } from "lucide-react";
+import { store, useData } from "../lib/store";
+import { useAI, useDictation, takeIntent } from "../lib/services";
+import { extract, draftToTxn, type ExtractResult } from "../lib/ai";
+import { AIError, aiMessage, hotRestore, hotSnapshot } from "../lib/platform";
+import type { Draft, Payslip, Txn } from "../lib/types";
+import { catLabel, catsForKind, CAT } from "../lib/categories";
+import { CatIcon, Money, toast, Empty } from "../components/ui";
+import { TxnEditor, KIND_LABEL } from "../components/TxnEditor";
+import { ils, shortDate, todayStr, uid, monthOf, monthName, currentMonth } from "../lib/format";
+import { safeToSpend } from "../lib/analytics";
+import { Bars } from "../charts/charts";
+import { WorthQuick } from "../components/WorthQuick";
+
+const EXAMPLES = [
+  "ה-ביט של 150 זה החזר לדני על ארוחה, לא הוצאה שלי",
+  "שופרסל של 420 — קניות לשבוע + מתנה לאמא בערך 100",
+  "אתמול 45 על פלאפל ו-120 דלק",
+  "הוולט של יום חמישי היה לכל המשרד, החזירו לי 200",
+];
+
+const STEPS = ["מזהה את סוג המסמך", "קורא כל שורה", "מסווג לפי החוקים שלך", "בודק כפילויות ותשלומים"];
+
+type Phase = "compose" | "reading" | "review" | "done";
+
+export default function Capture() {
+  const d = useData();
+  const ai = useAI();
+  const dict = useDictation();
+  const [phase, setPhase] = useState<Phase>("compose");
+  const [files, setFiles] = useState<File[]>([]);
+  const [note, setNote] = useState("");
+  const [partial, setPartial] = useState("");
+  const [listening, setListening] = useState(false);
+  const [over, setOver] = useState(false);
+  const [step, setStep] = useState(0);
+  const [found, setFound] = useState(0);
+  const [result, setResult] = useState<ExtractResult | null>(null);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [editing, setEditing] = useState<Draft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Txn[]>([]);
+  const [manual, setManual] = useState(false);
+  const ctl = useRef<AbortController | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
+  useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
+
+  // restore work in progress after a page refresh by a new version
+  useEffect(() => {
+    hotRestore((h) => {
+      if (h?.capture?.drafts?.length) {
+        setDrafts(h.capture.drafts);
+        setResult(h.capture.result);
+        setPhase("review");
+      } else if (h?.capture?.note) setNote(h.capture.note);
+    });
+    const i = takeIntent();
+    if (i?.type === "prefill") setNote(i.text);
+  }, []);
+  useEffect(() => {
+    hotSnapshot(() => ({ capture: { note, drafts: phase === "review" ? drafts : [], result: phase === "review" ? result : null } }));
+  }, [note, drafts, phase, result]);
+
+  // dictation wiring
+  useEffect(() => {
+    if (!dict) return;
+    const a = dict.onPartial((t) => setPartial(t));
+    const b = dict.onFinal((t) => {
+      setPartial("");
+      setNote((n) => (n ? n + t : t.trimStart()));
+    });
+    const c = dict.onState((s, reason) => {
+      setListening(s === "listening" || s === "starting");
+      if (s === "idle" && reason && !["stopped", "viewer_stopped", "hidden"].includes(reason)) {
+        toast(reason === "not_granted" ? "אין הרשאה למיקרופון. אפשר להקליד." : "ההכתבה נעצרה.");
+      }
+    });
+    return () => {
+      a();
+      b();
+      c();
+    };
+  }, [dict]);
+
+  const addFiles = useCallback((list: FileList | File[]) => {
+    const imgs = [...list].filter((f) => f.type.startsWith("image/"));
+    if (!imgs.length) {
+      toast("אפשר להעלות רק תמונות (צילומי מסך)");
+      return;
+    }
+    setFiles((cur) => [...cur, ...imgs].slice(0, 30));
+  }, []);
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const fl = e.clipboardData?.files;
+      if (fl && fl.length && phase === "compose") {
+        e.preventDefault();
+        addFiles(fl);
+      }
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [addFiles, phase]);
+
+  const toggleMic = () => {
+    if (!dict) return;
+    if (listening) {
+      dict.stop();
+      return;
+    }
+    dict.start().catch((e: { code?: string }) => {
+      setListening(false);
+      if (e?.code === "not_granted") toast("ההכתבה לא אושרה. אפשר להקליד.");
+      else if (e?.code === "unavailable") toast("הכתבה לא זמינה כאן.");
+    });
+  };
+
+  const read = async () => {
+    if (!ai) return;
+    if (!files.length && !note.trim()) {
+      toast("צרף צילום מסך או כתוב מה הוצאת");
+      return;
+    }
+    if (listening) await dict?.stop();
+    setError(null);
+    setPhase("reading");
+    setStep(0);
+    setFound(0);
+    const timer = setInterval(() => setStep((s) => Math.min(STEPS.length - 1, s + 1)), files.length ? 6000 : 2500);
+    ctl.current = new AbortController();
+    try {
+      const r = await extract(ai, d, files, note, {
+        signal: ctl.current.signal,
+        tier: d.settings.accuracy,
+        onText: (t) => setFound((t.match(/"date"\s*:/g) ?? []).length),
+      });
+      setResult(r);
+      setDrafts(r.drafts);
+      setPhase("review");
+      if (!r.drafts.length && !r.payslip && !r.balances.length) setError("לא מצאתי תנועות. נסה צילום חד יותר או הסבר בטקסט.");
+    } catch (e) {
+      const err = e as AIError;
+      if (err.code === "cancelled") setPhase("compose");
+      else {
+        setError(err.message || aiMessage(err.code));
+        setPhase("compose");
+      }
+    } finally {
+      clearInterval(timer);
+    }
+  };
+
+  const include = drafts.filter((x) => x.include);
+  const totals = useMemo(() => {
+    let spend = 0,
+      income = 0;
+    for (const x of include) {
+      if (x.kind === "expense") spend += x.amount;
+      else if (x.kind === "refund") spend -= x.amount;
+      else if (x.kind === "income") income += x.amount;
+    }
+    return { spend, income };
+  }, [include]);
+
+  const save = async () => {
+    const batch = uid("b");
+    const src: Txn["source"] = files.length ? "screenshot" : "text";
+    const txns = include.map((x) => draftToTxn(x, src, batch));
+    if (txns.length) await store.upsertTxns(txns, `הוספת ${txns.length} תנועות`);
+    await store.learn(include.filter((x) => x.kind === "expense" || x.kind === "refund").map((x) => ({ merchant: x.merchant, category: x.category, necessity: x.necessity })));
+    if (result?.payslip) {
+      const m = txns.find((t) => t.kind === "income" && t.category === "salary")?.date ?? todayStr();
+      await store.savePayslip(monthOf(m), result.payslip);
+    }
+    setSaved(txns);
+    setPhase("done");
+    setFiles([]);
+    setNote("");
+    toast(`נשמרו ${txns.length} תנועות`, {
+      label: "בטל",
+      run: async () => {
+        await store.undo();
+        setPhase("compose");
+      },
+    });
+  };
+
+  const setDraft = (key: string, patch: Partial<Draft>) => setDrafts((list) => list.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+
+  // --------------------------------------------------------------------------------- views
+
+  if (phase === "reading") {
+    return (
+      <div className="page">
+        <div className="reading">
+          <div className="scanner" aria-hidden />
+          <h2>Claude קורא{files.length ? ` ${files.length} צילומים` : " את מה שכתבת"}</h2>
+          <div className="steps" aria-live="polite">
+            {STEPS.map((s, i) => (
+              <div key={s} className={i < step ? "done" : i === step ? "on" : "muted"}>
+                {s}
+              </div>
+            ))}
+          </div>
+          <p className="muted">{found > 0 ? `זוהו ${found} תנועות עד עכשיו…` : "קריאה מדויקת לוקחת בדרך כלל 20–60 שניות."}</p>
+          <button className="btn" onClick={() => ctl.current?.abort()}>
+            עצור
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "done") {
+    const months = [...new Set(saved.map((t) => monthOf(t.date)))];
+    return (
+      <div className="page">
+        <div className="page-head">
+          <div>
+            <h1>נשמר. {saved.length} תנועות בפנים.</h1>
+            <p>{months.map((m) => monthName(m)).join(", ")}</p>
+          </div>
+          <div className="row wrap">
+            <button className="btn accent" onClick={() => setPhase("compose")}>
+              <ImagePlus size={18} /> עוד צילומים
+            </button>
+            <a className="btn" href="#home">
+              לסקירה
+            </a>
+          </div>
+        </div>
+        <DoneSummary saved={saved} />
+        <WorthQuick txns={saved} />
+      </div>
+    );
+  }
+
+  if (phase === "review") {
+    const low = drafts.filter((x) => x.include && ((x.confidence ?? 1) < 0.7 || x.question));
+    const dups = drafts.filter((x) => x.duplicateOf);
+    return (
+      <div className="page">
+        <div className="page-head">
+          <div>
+            <h1>בדיקה מהירה</h1>
+            <p>{result?.summary || "זה מה שמצאתי. תקן מה שצריך ואשר."}</p>
+          </div>
+          <button className="btn ghost" onClick={() => setPhase("compose")}>
+            חזרה
+          </button>
+        </div>
+
+        {(result?.warnings?.length ?? 0) > 0 && (
+          <div className="banner" style={{ marginBottom: 12 }}>
+            <span>
+              <CircleAlert size={16} style={{ verticalAlign: "-3px" }} /> {result!.warnings.join(" · ")}
+            </span>
+          </div>
+        )}
+        {error && <div className="banner">{error}</div>}
+
+        <div className="row wrap" style={{ marginBottom: 12 }}>
+          <span className="chip solid">{include.length} לשמירה</span>
+          {low.length > 0 && <span className="chip warn">{low.length} כדאי לבדוק</span>}
+          {dups.length > 0 && (
+            <span className="chip plane">
+              <Copy size={13} /> {dups.length} כפילויות סוננו
+            </span>
+          )}
+          {result?.statementTotal ? (
+            <span className="chip plane">
+              סה״כ בדף: <Money v={result.statementTotal} />
+            </span>
+          ) : null}
+        </div>
+
+        {result?.payslip && <PayslipCard p={result.payslip} />}
+        {result?.balances?.length ? <BalancesCard balances={result.balances} /> : null}
+
+        <div className="review">
+          {drafts.map((x) => (
+            <DraftRow key={x.key} x={x} onToggle={() => setDraft(x.key, { include: !x.include })} onEdit={() => setEditing(x)} onPatch={(p) => setDraft(x.key, p)} />
+          ))}
+        </div>
+
+        <div className="sticky-bar">
+          <div className="spread">
+            <div className="small">
+              <div>
+                הוצאות: <Money v={totals.spend} />
+                {totals.income > 0 && (
+                  <>
+                    {" "}
+                    · הכנסות: <Money v={totals.income} />
+                  </>
+                )}
+              </div>
+              <div className="muted">התיקונים שלך נלמדים לפעם הבאה</div>
+            </div>
+            <button className="btn accent" onClick={save} disabled={!include.length && !result?.payslip}>
+              <Check size={18} /> אשר ושמור
+            </button>
+          </div>
+        </div>
+
+        {editing && (
+          <TxnEditor
+            title="תיקון"
+            value={editing}
+            onClose={() => setEditing(null)}
+            onDelete={() => {
+              setDraft(editing.key, { include: false });
+              setEditing(null);
+            }}
+            onSave={(v) => {
+              setDraft(editing.key, { ...v, include: true, question: null, confidence: 1 });
+              setEditing(null);
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // compose
+  const canImages = ai ? ai.images : true;
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>מה הוצאת?</h1>
+          <p>צילומי מסך מהבנק, מהאשראי, מביט או קבלות — ושורה אחת של הסבר. Claude עושה את השאר.</p>
+        </div>
+        <button className="btn ghost" onClick={() => setManual(true)}>
+          <PenLine size={18} /> הוספה ידנית
+        </button>
+      </div>
+
+      {ai?.kind === "none" && (
+        <div className="banner" style={{ marginBottom: 14 }}>
+          <span>אין חיבור ל-Claude בתצוגה הזו. פתח את האפליקציה מתוך Claude, או הוסף מפתח API בהגדרות. עד אז — הוספה ידנית.</span>
+          <a className="btn sm" href="#settings">
+            הגדרות
+          </a>
+        </div>
+      )}
+      {error && (
+        <div className="banner" style={{ marginBottom: 14 }}>
+          {error}
+        </div>
+      )}
+
+      <div className="cols">
+        <div className="stack" style={{ gap: 16 }}>
+          {canImages && (
+            <div
+              className={`drop ${over ? "over" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => fileInput.current?.click()}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && fileInput.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOver(true);
+              }}
+              onDragLeave={() => setOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setOver(false);
+                addFiles(e.dataTransfer.files);
+              }}
+            >
+              <ScanText size={40} strokeWidth={1.5} />
+              <h2>גרור לכאן צילומי מסך</h2>
+              <p className="muted">או לחץ לבחירה מהגלריה · אפשר גם להדביק (Ctrl+V) · עד 30 בבת אחת</p>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files) addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+          )}
+
+          {files.length > 0 && (
+            <div className="thumbs">
+              {files.map((_f, i) => (
+                <div className="thumb" key={i}>
+                  <img src={urls[i]} alt={`צילום ${i + 1}`} />
+                  <button onClick={() => setFiles((x) => x.filter((_, k) => k !== i))} aria-label="הסר">
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="compose">
+            <label className="sr" htmlFor="cap-note">
+              הסבר
+            </label>
+            <textarea
+              id="cap-note"
+              className="textarea"
+              value={note + (partial ? (note ? " " : "") + partial : "")}
+              onChange={(e) => {
+                setPartial("");
+                setNote(e.target.value);
+              }}
+              placeholder={files.length ? "ספר במילים שלך על מה היו ההוצאות. למשל: ה-ביט של 150 זה החזר לחבר, השופרסל כולל מתנה לאמא…" : "או פשוט תכתוב/תגיד: ״אתמול 45 על פלאפל, 120 דלק, ו-300 מתנה ליום הולדת של נועה״"}
+            />
+            {dict && (
+              <button className={`icon-btn mic ${listening ? "live" : ""}`} onClick={toggleMic} aria-label={listening ? "עצור הכתבה" : "הכתבה קולית"} title="הכתבה קולית">
+                <Mic size={20} />
+              </button>
+            )}
+          </div>
+
+          <div className="examples">
+            {EXAMPLES.map((e) => (
+              <button key={e} className="chip" onClick={() => setNote((n) => (n ? `${n}\n${e}` : e))}>
+                {e}
+              </button>
+            ))}
+          </div>
+
+          <button className="btn primary" style={{ minHeight: 52, fontSize: 16 }} onClick={read} disabled={!ai || ai.kind === "none" || (!files.length && !note.trim())}>
+            <Sparkles size={19} /> {files.length ? `קרא ${files.length} צילומים` : "פענח את הטקסט"}
+          </button>
+        </div>
+
+        <aside className="stack">
+          <div className="panel">
+            <h3>טיפים לדיוק מקסימלי</h3>
+            <ul style={{ margin: 0, paddingInlineStart: 18, display: "grid", gap: 8, fontSize: 15 }}>
+              <li>צלם את כל הרשימה, גם אם זה כמה צילומים חופפים — כפילויות מסוננות אוטומטית.</li>
+              <li>כתוב הסבר רק על מה שלא ברור מהמסך: העברות ביט, החזרים, קניות משותפות.</li>
+              <li>דף חיוב של כרטיס אשראי + דף עו״ש? החיוב החודשי של הכרטיס בבנק מסומן כהעברה פנימית ולא נספר פעמיים.</li>
+              <li>אפשר להעלות גם תלוש שכר — תקבל בדיקה שלו, כולל נקודות זיכוי.</li>
+            </ul>
+          </div>
+          <div className="panel line">
+            <div className="row" style={{ marginBottom: 6 }}>
+              <Layers size={18} />
+              <b>המערכת זוכרת</b>
+            </div>
+            <p className="small muted">
+              {Object.keys(d.rules).length ? `${Object.keys(d.rules).length} בתי עסק כבר מסווגים לפי התיקונים שלך.` : "כל תיקון שלך נשמר כחוק ומשפר את הקריאה הבאה."}
+            </p>
+            {d.fixed.length > 0 && (
+              <p className="small muted" style={{ marginTop: 6 }}>
+                <Repeat size={13} style={{ verticalAlign: "-2px" }} /> {d.fixed.length} הוצאות קבועות מזוהות אוטומטית.
+              </p>
+            )}
+          </div>
+          <button className="btn ghost" onClick={async () => {
+            try {
+              const items = await navigator.clipboard.read?.();
+              if (!items) throw new Error();
+              const got: File[] = [];
+              for (const it of items) for (const t of it.types) if (t.startsWith("image/")) got.push(new File([await it.getType(t)], "paste.png", { type: t }));
+              if (got.length) addFiles(got);
+              else toast("אין תמונה בלוח");
+            } catch {
+              toast("הדבק עם Ctrl+V / ⌘V");
+            }
+          }}>
+            <ClipboardPaste size={18} /> הדבק מהלוח
+          </button>
+        </aside>
+      </div>
+
+      {manual && (
+        <TxnEditor
+          title="הוספה ידנית"
+          value={{ date: todayStr(), amount: 0, kind: "expense" as const, merchant: "", category: "groceries", necessity: "need" as const }}
+          onClose={() => setManual(false)}
+          onSave={async (v) => {
+            if (!v.amount || !v.merchant) {
+              toast("צריך סכום ותיאור");
+              return;
+            }
+            const t: Txn = { ...v, id: uid("t"), source: "manual", createdAt: Date.now() };
+            await store.upsertTxns([t], "הוספת תנועה");
+            await store.learn(v.kind === "expense" ? [{ merchant: v.merchant, category: v.category, necessity: v.necessity }] : []);
+            setManual(false);
+            toast(`נוספה: ${v.merchant} ${ils(v.amount)}`, { label: "בטל", run: () => store.undo() });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => void; onEdit: () => void; onPatch: (p: Partial<Draft>) => void }) {
+  const low = (x.confidence ?? 1) < 0.7;
+  const [answer, setAnswer] = useState("");
+  const sign = x.kind === "income" || x.kind === "refund" ? 1 : -1;
+  return (
+    <div className={`rv ${x.include ? "" : "off"} ${low && x.include ? "low" : ""}`}>
+      <button className="check" role="checkbox" aria-checked={x.include} onClick={onToggle} aria-label={x.include ? "הסר מהשמירה" : "כלול"}>
+        {x.include && <Check size={16} strokeWidth={3} />}
+      </button>
+      <button onClick={onEdit} style={{ all: "unset", cursor: "pointer", minWidth: 0 }}>
+        <div className="li-title">{x.merchant}</div>
+        <div className="meta">
+          <span className="chip plane">
+            <CatIcon id={x.category} size={13} /> {catLabel(x.category)}
+          </span>
+          <span className="small muted num">{shortDate(x.date)}</span>
+          {x.kind !== "expense" && <span className="chip">{KIND_LABEL[x.kind]}</span>}
+          {x.installment && (
+            <span className="chip">
+              תשלום {x.installment.index}/{x.installment.total}
+            </span>
+          )}
+          {x.originalCurrency && x.originalAmount ? (
+            <span className="chip">
+              <span className="num">
+                {x.originalAmount} {x.originalCurrency}
+              </span>
+            </span>
+          ) : null}
+          {x.fixedMatch && <span className="chip">קבועה</span>}
+          {x.learned && <span className="chip good">לפי חוק שלך</span>}
+          {x.duplicateOf && <span className="chip warn">כבר קיים</span>}
+          {low && <span className="chip warn">לא בטוח</span>}
+          {x.note && <span className="small muted">· {x.note}</span>}
+        </div>
+      </button>
+      <div style={{ textAlign: "end" }}>
+        <Money v={sign * x.amount} className={sign > 0 ? "good" : ""} />
+        <div>
+          <select
+            aria-label="קטגוריה"
+            className="select"
+            style={{ minHeight: 34, padding: "4px 8px", fontSize: 13.5, marginTop: 4, width: "auto" }}
+            value={x.category}
+            onChange={(e) => onPatch({ category: e.target.value, necessity: CAT[e.target.value]?.necessity, learned: false })}
+          >
+            {catsForKind(x.kind).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {x.question && x.include && (
+        <div className="q">
+          <b>שאלה: </b>
+          {x.question}
+          <div className="row" style={{ marginTop: 8 }}>
+            <input className="input" style={{ minHeight: 38 }} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="תשובה קצרה (נשמרת כהערה)" />
+            <button className="btn sm" onClick={() => onPatch({ note: answer || x.note, question: null, confidence: 1 })}>
+              אישור
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PayslipCard({ p }: { p: Payslip }) {
+  const rows: [string, number | undefined][] = [
+    ["ברוטו", p.gross],
+    ["נטו", p.net],
+    ["מס הכנסה", p.incomeTax],
+    ["ביטוח לאומי ובריאות", p.nationalInsurance],
+    ["פנסיה (עובד)", p.pensionEmployee],
+    ["פנסיה (מעסיק)", p.pensionEmployer],
+    ["קרן השתלמות (עובד)", p.hishtalmutEmployee],
+    ["קרן השתלמות (מעסיק)", p.hishtalmutEmployer],
+  ];
+  return (
+    <div className="panel" style={{ marginBottom: 14 }}>
+      <h3>תלוש שכר</h3>
+      <div className="grid-2" style={{ gap: 6 }}>
+        {rows
+          .filter(([, v]) => v !== undefined)
+          .map(([l, v]) => (
+            <div key={l} className="spread small">
+              <span className="muted">{l}</span>
+              <Money v={v!} />
+            </div>
+          ))}
+        {p.creditPoints !== undefined && (
+          <div className="spread small">
+            <span className="muted">נקודות זיכוי</span>
+            <span className="num">{p.creditPoints}</span>
+          </div>
+        )}
+      </div>
+      {p.notes?.length ? (
+        <ul style={{ margin: "12px 0 0", paddingInlineStart: 18, fontSize: 14.5 }}>
+          {p.notes.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="small muted" style={{ marginTop: 8 }}>
+        יישמר יחד עם התנועות לחודש של המשכורת.
+      </p>
+    </div>
+  );
+}
+
+function BalancesCard({ balances }: { balances: ExtractResult["balances"] }) {
+  const d = useData();
+  const apply = () => {
+    const accounts = [...d.accounts];
+    const today = todayStr();
+    for (const b of balances) {
+      const match = accounts.find((a) => a.name === b.name || (b.provider && a.provider === b.provider && a.type === b.type));
+      if (match) {
+        match.balance = b.balance;
+        match.history = [...(match.history ?? []).filter((h) => h.date !== today), { date: today, balance: b.balance }];
+      } else {
+        const type = (["checking", "savings", "brokerage", "pension", "hishtalmut", "gemel", "loan"].includes(b.type) ? b.type : "other_asset") as never;
+        accounts.push({
+          id: uid("a"),
+          name: b.name,
+          type,
+          provider: b.provider,
+          balance: Math.abs(b.balance),
+          liquid: b.type === "checking" || b.type === "savings",
+          history: [{ date: today, balance: Math.abs(b.balance) }],
+        });
+      }
+    }
+    store.saveAccounts(accounts, "עדכון יתרות");
+    toast("היתרות עודכנו בהון והשקעות");
+  };
+  return (
+    <div className="panel" style={{ marginBottom: 14 }}>
+      <div className="spread">
+        <h3 style={{ margin: 0 }}>יתרות שזוהו</h3>
+        <button className="btn sm" onClick={apply}>
+          עדכן בחשבונות
+        </button>
+      </div>
+      <div className="stack" style={{ gap: 4, marginTop: 10 }}>
+        {balances.map((b, i) => (
+          <div key={i} className="spread small">
+            <span>{b.name}</span>
+            <Money v={b.balance} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DoneSummary({ saved }: { saved: Txn[] }) {
+  const d = useData();
+  const month = monthOf(saved[0]?.date ?? todayStr());
+  const sts = safeToSpend(d, month);
+  const byCat = new Map<string, number>();
+  for (const t of saved) if (t.kind === "expense" || t.kind === "refund") byCat.set(t.category, (byCat.get(t.category) ?? 0) + (t.kind === "refund" ? -t.amount : t.amount));
+  const spent = [...byCat.values()].reduce((a, v) => a + v, 0);
+  const rows = [...byCat.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return null;
+  return (
+    <div className="cols" style={{ marginBottom: 8 }}>
+      <section>
+        <div className="section-head">
+          <h2>
+            בקבוצה הזו: <Money v={spent} />
+          </h2>
+        </div>
+        <Bars rows={rows.map(([c, v]) => ({ key: c, label: catLabel(c), value: v }))} />
+      </section>
+      {month === currentMonth() && (
+        <div className="hero-figure" style={{ minHeight: 0 }}>
+          <span className="label">נשאר להוציא החודש, אחרי העדכון</span>
+          <div className="big money" style={{ fontSize: 56 }}>
+            {ils(sts.left)}
+          </div>
+          <span className="label">
+            <span className="money">{ils(sts.perDay)}</span> ליום · {sts.daysLeft} ימים
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function EmptyCapture() {
+  return <Empty title="אין עדיין תנועות" action={<a className="btn accent" href="#add">הוסף צילום מסך ראשון</a>} />;
+}

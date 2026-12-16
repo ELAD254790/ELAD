@@ -1,0 +1,253 @@
+import { useEffect, useMemo, useState } from "react";
+import { Download, Search, Trash2, Tags, X } from "lucide-react";
+import { store, useData } from "../lib/store";
+import { takeIntent, useMonth } from "../lib/services";
+import { allTxns } from "../lib/analytics";
+import { CATEGORIES, catLabel, CAT, normalizeMerchant } from "../lib/categories";
+import { dayLabel, ils, monthName, monthOf } from "../lib/format";
+import { saveFile } from "../lib/platform";
+import type { Txn, TxnKind } from "../lib/types";
+import { TxnRow } from "../components/TxnRow";
+import { TxnEditor, KIND_LABEL } from "../components/TxnEditor";
+import { MonthNav } from "../components/MonthNav";
+import { Money, Sheet, toast } from "../components/ui";
+
+export default function Activity() {
+  const d = useData();
+  const [month] = useMonth();
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
+  const [kind, setKind] = useState<TxnKind | "">("");
+  const [scope, setScope] = useState<"month" | "all">("month");
+  const [day, setDay] = useState("");
+  const [editing, setEditing] = useState<Txn | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [recat, setRecat] = useState(false);
+
+  useEffect(() => {
+    const i = takeIntent();
+    if (i?.type === "filter") {
+      if (i.category) setCat(i.category);
+      if (i.date) setDay(i.date);
+    }
+    if (i?.type === "edit-txn") {
+      const t = allTxns(store.get().data).find((x) => x.id === i.id);
+      if (t) setEditing(t);
+    }
+  }, []);
+
+  const list = useMemo(() => {
+    const needle = normalizeMerchant(q);
+    return allTxns(d).filter((t) => {
+      if (scope === "month" && monthOf(t.date) !== month) return false;
+      if (day && t.date !== day) return false;
+      if (cat && t.category !== cat) return false;
+      if (kind && t.kind !== kind) return false;
+      if (needle) {
+        const hay = normalizeMerchant(`${t.merchant} ${t.note ?? ""} ${t.raw ?? ""} ${catLabel(t.category)}`);
+        if (!hay.includes(needle) && !String(t.amount).includes(q.trim())) return false;
+      }
+      return true;
+    });
+  }, [d, q, cat, kind, scope, month, day]);
+
+  const groups = useMemo(() => {
+    const g = new Map<string, Txn[]>();
+    for (const t of list) g.set(t.date, [...(g.get(t.date) ?? []), t]);
+    return [...g.entries()];
+  }, [list]);
+
+  const total = list.reduce((a, t) => a + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
+  const income = list.reduce((a, t) => a + (t.kind === "income" ? t.amount : 0), 0);
+
+  const toggle = (id: string) =>
+    setSel((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const exportCsv = async () => {
+    const rows = [["תאריך", "בית עסק", "סכום", "סוג", "קטגוריה", "הערה", "תשלומים"]];
+    for (const t of list) rows.push([t.date, t.merchant, String(t.amount), KIND_LABEL[t.kind], catLabel(t.category), t.note ?? "", t.installment ? `${t.installment.index}/${t.installment.total}` : ""]);
+    const csv = "\ufeff" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const r = await saveFile(`matzpen-${scope === "month" ? month : "all"}.csv`, csv);
+    if (r === "unavailable") toast("הורדה לא זמינה כאן");
+  };
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>תנועות</h1>
+          <p>
+            {list.length} תנועות · הוצאות <Money v={total} />
+            {income > 0 && (
+              <>
+                {" "}
+                · הכנסות <Money v={income} />
+              </>
+            )}
+          </p>
+        </div>
+        {scope === "month" && <MonthNav />}
+      </div>
+
+      <div className="row wrap" style={{ marginBottom: 14 }}>
+        <div style={{ position: "relative", flex: "1 1 240px" }}>
+          <Search size={18} style={{ position: "absolute", insetInlineStart: 12, top: 14, color: "var(--muted)" }} />
+          <input id="act-q" className="input" style={{ paddingInlineStart: 38 }} placeholder="חיפוש: בית עסק, הערה, סכום" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <select id="act-cat" className="select" style={{ width: "auto", flex: "0 1 190px" }} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="קטגוריה">
+          <option value="">כל הקטגוריות</option>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        <select id="act-kind" className="select" style={{ width: "auto", flex: "0 1 150px" }} value={kind} onChange={(e) => setKind(e.target.value as TxnKind | "")} aria-label="סוג">
+          <option value="">כל הסוגים</option>
+          {(Object.keys(KIND_LABEL) as TxnKind[]).map((k) => (
+            <option key={k} value={k}>
+              {KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
+        <div className="seg">
+          <button aria-pressed={scope === "month"} onClick={() => setScope("month")}>
+            {monthName(month, false)}
+          </button>
+          <button aria-pressed={scope === "all"} onClick={() => setScope("all")}>
+            הכל
+          </button>
+        </div>
+        <button className="btn ghost" onClick={exportCsv} title="ייצוא ל-CSV">
+          <Download size={18} /> CSV
+        </button>
+      </div>
+      {(cat || day || kind) && (
+        <div className="row wrap" style={{ marginBottom: 10 }}>
+          {cat && (
+            <button className="chip solid" onClick={() => setCat("")}>
+              {catLabel(cat)} <X size={13} />
+            </button>
+          )}
+          {day && (
+            <button className="chip solid" onClick={() => setDay("")}>
+              {dayLabel(day)} <X size={13} />
+            </button>
+          )}
+          {kind && (
+            <button className="chip solid" onClick={() => setKind("")}>
+              {KIND_LABEL[kind]} <X size={13} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {sel.size > 0 && (
+        <div className="banner" style={{ marginBottom: 12, position: "sticky", top: 70, zIndex: 10 }}>
+          <span>{sel.size} נבחרו</span>
+          <div className="row">
+            <button className="btn sm" onClick={() => setRecat(true)}>
+              <Tags size={16} /> שינוי קטגוריה
+            </button>
+            <button
+              className="btn sm danger"
+              onClick={async () => {
+                await store.deleteTxns([...sel]);
+                toast(`נמחקו ${sel.size}`, { label: "בטל", run: () => store.undo() });
+                setSel(new Set());
+              }}
+            >
+              <Trash2 size={16} /> מחיקה
+            </button>
+            <button className="btn sm ghost" onClick={() => setSel(new Set())}>
+              ביטול
+            </button>
+          </div>
+        </div>
+      )}
+
+      {groups.length === 0 ? (
+        <div className="empty">
+          <h2>{q || cat || kind ? "אין התאמות" : "אין תנועות"}</h2>
+          {!q && !cat && !kind && (
+            <a className="btn accent" href="#add">
+              הוסף צילומי מסך
+            </a>
+          )}
+        </div>
+      ) : (
+        <div className="list">
+          {groups.map(([date, ts]) => {
+            const dayTotal = ts.reduce((a, t) => a + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
+            return (
+              <div key={date}>
+                <div className="day-head">
+                  <span>{dayLabel(date)}</span>
+                  <span className="money">{dayTotal ? ils(-dayTotal) : ""}</span>
+                </div>
+                {ts.map((t) => (
+                  <TxnRow key={t.id} t={t} onClick={() => setEditing(t)} selected={sel.has(t.id)} onSelect={() => toggle(t.id)} />
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {editing && (
+        <TxnEditor
+          value={editing}
+          onClose={() => setEditing(null)}
+          onDelete={async () => {
+            await store.deleteTxns([editing.id]);
+            toast("נמחק", { label: "בטל", run: () => store.undo() });
+            setEditing(null);
+          }}
+          onSave={async (v) => {
+            const changedCat = v.category !== editing.category || v.necessity !== editing.necessity;
+            await store.upsertTxns([v], "עריכת תנועה");
+            if (changedCat && (v.kind === "expense" || v.kind === "refund")) {
+              await store.learn([{ merchant: v.merchant, category: v.category, necessity: v.necessity }]);
+              const same = allTxns(store.get().data).filter((t) => t.id !== v.id && normalizeMerchant(t.merchant) === normalizeMerchant(v.merchant) && t.category !== v.category);
+              if (same.length) {
+                toast(`לעדכן גם ${same.length} תנועות נוספות מ${v.merchant}?`, {
+                  label: "עדכן הכל",
+                  run: () => store.upsertTxns(same.map((t) => ({ ...t, category: v.category, necessity: v.necessity })), "סיווג מחדש"),
+                }, 9000);
+              }
+            }
+            setEditing(null);
+          }}
+        />
+      )}
+
+      {recat && (
+        <Sheet title={`קטגוריה ל-${sel.size} תנועות`} onClose={() => setRecat(false)}>
+          <div className="row wrap">
+            {CATEGORIES.filter((c) => c.kind === "expense").map((c) => (
+              <button
+                key={c.id}
+                className="chip"
+                onClick={async () => {
+                  const ts = allTxns(d).filter((t) => sel.has(t.id));
+                  await store.upsertTxns(ts.map((t) => ({ ...t, category: c.id, necessity: CAT[c.id].necessity })), "סיווג מחדש");
+                  await store.learn(ts.filter((t) => t.kind === "expense").map((t) => ({ merchant: t.merchant, category: c.id, necessity: CAT[c.id].necessity })));
+                  setRecat(false);
+                  setSel(new Set());
+                  toast("עודכן", { label: "בטל", run: () => store.undo() });
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}

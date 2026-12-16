@@ -1,0 +1,704 @@
+/* Everything the app asks Claude: prompts, context packing and result clean-up. */
+import type { AI, AITool, AskOptions } from "./platform";
+import type {
+  Account,
+  AppData,
+  Draft,
+  FixedExpense,
+  MonthReport,
+  Necessity,
+  Payslip,
+  Tone,
+  Txn,
+  TxnKind,
+} from "./types";
+import { CATEGORIES, CAT, catLabel, catsForKind, defaultCategoryFor, guessCategory, normalizeMerchant } from "./categories";
+import {
+  allTxns,
+  anomalies,
+  baseline,
+  budgetLines,
+  checkCommitment,
+  detectRecurring,
+  findDuplicate,
+  fixedMonthlyTotal,
+  fixedStatus,
+  healthScore,
+  hourlyRate,
+  installmentPlans,
+  leaks,
+  matchesFixed,
+  monthSummary,
+  monthTxns,
+  monthsWithData,
+  netWorth,
+  priceChanges,
+  safeToSpend,
+  yearsToFreedom,
+  futureValue,
+} from "./analytics";
+import { addMonths, currentMonth, monthName, todayStr, uid } from "./format";
+import { ISRAEL_FACTS, principlesForPrompt } from "./knowledge";
+
+const r0 = (n: number) => Math.round(n);
+
+// =====================================================================================
+// 1. Reading screenshots and free text into transactions
+// =====================================================================================
+
+export interface ExtractResult {
+  docType: string;
+  summary: string;
+  drafts: Draft[];
+  payslip: Payslip | null;
+  balances: { name: string; type: string; balance: number; provider?: string }[];
+  statementTotal: number | null;
+  warnings: string[];
+}
+
+interface RawTxn {
+  date?: string;
+  merchant?: string;
+  raw?: string;
+  amount?: number | string;
+  kind?: string;
+  category?: string;
+  necessity?: string;
+  installment?: { index?: number; total?: number } | null;
+  original_amount?: number | null;
+  original_currency?: string | null;
+  payment?: string | null;
+  note?: string | null;
+  confidence?: number;
+  fixed_id?: string | null;
+  question?: string | null;
+}
+
+interface RawExtract {
+  doc_type?: string;
+  summary?: string;
+  transactions?: RawTxn[];
+  payslip?: Record<string, unknown> | null;
+  balances?: { name?: string; type?: string; balance?: number; provider?: string }[] | null;
+  statement_total?: number | null;
+  warnings?: string[];
+}
+
+function rulesForPrompt(d: AppData, limit = 150): string {
+  const entries = Object.entries(d.rules)
+    .sort((a, b) => b[1].hits - a[1].hits || b[1].updatedAt - a[1].updatedAt)
+    .slice(0, limit);
+  if (!entries.length) return "(none yet)";
+  return entries.map(([k, r]) => `${k} → ${r.category}${r.necessity ? ` (${r.necessity})` : ""}`).join("\n");
+}
+
+function fixedForPrompt(fixed: FixedExpense[]): string {
+  const act = fixed.filter((f) => f.active);
+  if (!act.length) return "(none)";
+  return act.map((f) => `${f.id} | ${f.name}${f.provider ? ` (${f.provider})` : ""} | ₪${f.amount} | ${f.category}`).join("\n");
+}
+
+export function extractPrompt(d: AppData, note: string, imageCount: number): string {
+  const today = todayStr();
+  const cats = CATEGORIES.map((c) => `${c.id} = ${c.label} [${c.kind}] — ${c.hint}`).join("\n");
+  return `You are the data-entry engine of a personal finance app for an Israeli user. ${
+    imageCount ? `You are given ${imageCount} screenshot(s) from bank / credit-card / payment apps, receipts or payslips (most likely in Hebrew).` : "You are given free text the user typed or dictated."
+  } Extract every money movement with complete accuracy. The user will review your output, so precision matters more than speed.
+
+TODAY: ${today}
+
+THE USER'S EXPLANATION (authoritative — use it for categories, notes and to resolve ambiguity; it overrides your guesses):
+"""
+${note.trim() || "(no explanation given)"}
+"""
+
+CATEGORY IDS (use exactly these ids):
+${cats}
+
+LEARNED RULES — this user's own past corrections, merchant → category. Follow them unless the explanation says otherwise:
+${rulesForPrompt(d)}
+
+THE USER'S FIXED EXPENSES (id | name | amount | category). When a row is clearly one of these (same provider, similar amount), set fixed_id:
+${fixedForPrompt(d.fixed)}
+
+READING RULES
+- One entry per row. Read every visible row, top to bottom, across all screenshots. Never invent rows. Skip running balances (יתרה), subtotals and "סה\"כ" lines, but report a statement total if one is printed.
+- If the same transaction appears in two screenshots (overlapping scroll), include it once.
+- Dates: Israeli format DD/MM or DD/MM/YY or DD.MM. Output YYYY-MM-DD. If the year is not shown, choose the year that puts the date closest to TODAY without being in the future (a statement can include purchases from last month). If only "היום"/"אתמול" appear, resolve relative to TODAY. For text input, resolve words like "אתמול", "ביום שלישי", "בתחילת החודש" relative to TODAY; default to TODAY if no date is given.
+- amount: a positive number in ILS. For credit-card installment rows (e.g. "תשלום 3 מתוך 12"), amount is THIS month's charge (סכום חיוב), and set installment {"index":3,"total":12}. For foreign-currency rows use the ILS charge amount if shown; otherwise convert approximately, put the foreign value in original_amount/original_currency and lower confidence.
+- kind:
+  • expense — money spent.
+  • refund — a credit/return (זיכוי, ביטול עסקה, negative amount on a card statement).
+  • income — salary (משכורת), transfers received, benefits, freelance payments.
+  • investment — money moved to the user's own savings/investments (deposit to brokerage, קופת גמל, פיקדון, קרן כספית).
+  • transfer — moving money between the user's own accounts, or the bank line that pays off the credit card in one lump sum (e.g. "ישראכרט", "מקס", "כאל", "לאומי קארד" monthly charge on a bank statement). These must not count as spending.
+- Bank statements: חובה = money out, זכות = money in. Credit-card statements: positive = expense, negative/זיכוי = refund.
+- Bit / PayBox / העברה with no explanation → category "transfers". If the explanation says what it was for, use that category and put the explanation in note.
+- category must match the kind (income ids for income, "invest" for investment, "internal" for transfer, expense ids for expense and refund).
+- merchant: a clean, short, human name in the original language (e.g. "שופרסל דיל", "Wolt", "Netflix"). raw: the text exactly as printed.
+- necessity: need (essential: rent, groceries, bills, health, commuting), want (choice), save (investment).
+- note: a short Hebrew note only when the explanation or the screenshot adds meaning (e.g. "מתנה לאמא", "חצי החזר לחבר").
+- confidence 0..1 — lower it for anything cut off, blurry, guessed or ambiguous. If you are unsure about something the user can answer, put a short Hebrew question in question.
+- If an image is a payslip (תלוש שכר), fill payslip with the numbers you can read (monthly ₪) and in payslip.notes add short Hebrew observations a sharp accountant would make (missing tax credit points, no keren hishtalmut, pension below the legal minimum, etc.). Also add one income transaction for the net salary if the pay date is visible.
+- If an image shows account balances (bank, investment, pension, keren hishtalmut), list them in balances.
+
+OUTPUT: only one JSON object, no prose, exactly this shape:
+{"doc_type":"credit_card|bank|payslip|investment|receipt|text|mixed|other","summary":"one Hebrew sentence on what you read","transactions":[{"date":"YYYY-MM-DD","merchant":"","raw":"","amount":0,"kind":"expense","category":"groceries","necessity":"need","installment":null,"original_amount":null,"original_currency":null,"payment":null,"note":null,"confidence":0.95,"fixed_id":null,"question":null}],"payslip":null,"balances":[],"statement_total":null,"warnings":["Hebrew notes about anything unreadable or suspicious"]}`;
+}
+
+const KINDS: TxnKind[] = ["expense", "income", "refund", "transfer", "investment"];
+
+function cleanDate(s: unknown, fallback: string): string {
+  if (typeof s !== "string") return fallback;
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return fallback;
+  const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || da < 1 || da > 31) return fallback;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(da).padStart(2, "0")}`;
+}
+
+function num(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const n = Number(v.replace(/[₪,\s]/g, ""));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/** Validate and normalise what the model returned; apply the person's rules; flag duplicates. */
+export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): ExtractResult {
+  const today = todayStr();
+  const pool = allTxns(d);
+  const seen: Draft[] = [];
+  const drafts: Draft[] = [];
+  for (const [i, r] of (raw.transactions ?? []).entries()) {
+    const amt = num(r.amount);
+    if (amt === null || amt === 0) continue;
+    let kind = (KINDS.includes(r.kind as TxnKind) ? r.kind : "expense") as TxnKind;
+    let amount = Math.abs(amt);
+    if (kind === "expense" && amt < 0) kind = "refund";
+    amount = Math.round(amount * 100) / 100;
+    const merchant = String(r.merchant || r.raw || "לא ידוע").trim().slice(0, 80);
+    const date = cleanDate(r.date, today);
+    // category: learned rule > model > local guess > default
+    const rule = d.rules[normalizeMerchant(merchant)];
+    let category = typeof r.category === "string" && CAT[r.category] ? r.category : "";
+    let learned = false;
+    if (rule && (kind === "expense" || kind === "refund") && CAT[rule.category]?.kind === "expense") {
+      learned = rule.category !== category;
+      category = rule.category;
+    }
+    const valid = catsForKind(kind).some((c) => c.id === category);
+    if (!valid) {
+      const g = guessCategory(merchant);
+      category = g && catsForKind(kind).some((c) => c.id === g) ? g : defaultCategoryFor(kind);
+    }
+    const necessity = (["need", "want", "save"].includes(r.necessity ?? "") ? r.necessity : rule?.necessity ?? CAT[category]?.necessity) as Necessity;
+    const inst = r.installment && num(r.installment.total) && num(r.installment.index) ? { index: num(r.installment.index)!, total: num(r.installment.total)! } : null;
+    const fixedMatch =
+      (r.fixed_id && d.fixed.some((f) => f.id === r.fixed_id) ? r.fixed_id : null) ??
+      d.fixed.find((f) => f.active && matchesFixed({ id: "", date, amount, kind, merchant, raw: r.raw, category, source: "screenshot", createdAt: 0 }, f))?.id ??
+      null;
+    const draft: Draft = {
+      key: `${batchKey}-${i}`,
+      include: true,
+      date,
+      amount,
+      kind,
+      merchant,
+      raw: r.raw ? String(r.raw).slice(0, 120) : undefined,
+      category,
+      necessity,
+      note: r.note ? String(r.note).slice(0, 200) : undefined,
+      installment: inst,
+      originalAmount: num(r.original_amount) ?? undefined,
+      originalCurrency: r.original_currency ?? undefined,
+      payment: r.payment ?? undefined,
+      confidence: typeof r.confidence === "number" ? Math.max(0, Math.min(1, r.confidence)) : 0.8,
+      question: r.question ?? null,
+      fixedMatch,
+      fixedId: fixedMatch ?? undefined,
+      learned,
+    };
+    const dupExisting = findDuplicate(draft, pool);
+    const dupBatch = seen.find((s) => s.date === draft.date && Math.abs(s.amount - draft.amount) < 0.01 && normalizeMerchant(s.merchant) === normalizeMerchant(draft.merchant));
+    if (dupExisting) {
+      draft.duplicateOf = dupExisting.id;
+      draft.include = false;
+    } else if (dupBatch) {
+      draft.duplicateOf = dupBatch.key;
+      draft.include = false;
+    }
+    seen.push(draft);
+    drafts.push(draft);
+  }
+  const p = raw.payslip;
+  const payslip: Payslip | null = p
+    ? {
+        gross: num(p.gross) ?? undefined,
+        net: num(p.net) ?? undefined,
+        incomeTax: num(p.incomeTax) ?? undefined,
+        nationalInsurance: num(p.nationalInsurance) ?? undefined,
+        pensionEmployee: num(p.pensionEmployee) ?? undefined,
+        pensionEmployer: num(p.pensionEmployer) ?? undefined,
+        severance: num(p.severance) ?? undefined,
+        hishtalmutEmployee: num(p.hishtalmutEmployee) ?? undefined,
+        hishtalmutEmployer: num(p.hishtalmutEmployer) ?? undefined,
+        creditPoints: num(p.creditPoints) ?? undefined,
+        hours: num(p.hours) ?? undefined,
+        notes: Array.isArray(p.notes) ? (p.notes as unknown[]).map(String).slice(0, 8) : [],
+      }
+    : null;
+  return {
+    docType: raw.doc_type ?? "other",
+    summary: raw.summary ?? "",
+    drafts,
+    payslip,
+    balances: (raw.balances ?? [])
+      .filter((b) => b && typeof b.balance === "number")
+      .map((b) => ({ name: String(b.name ?? "חשבון"), type: String(b.type ?? "other"), balance: b.balance as number, provider: b.provider })),
+    statementTotal: num(raw.statement_total),
+    warnings: (raw.warnings ?? []).map(String).slice(0, 8),
+  };
+}
+
+export async function extract(ai: AI, d: AppData, images: Blob[], note: string, opts: AskOptions = {}): Promise<ExtractResult> {
+  const batchKey = uid("b");
+  const max = Math.max(1, ai.maxImages || 1);
+  if (images.length <= max) {
+    const raw = await ai.json<RawExtract>(extractPrompt(d, note, images.length), { ...opts, images, tier: opts.tier ?? "complex" });
+    return toDrafts(raw, d, batchKey);
+  }
+  // more screenshots than one call takes: read them in groups and merge
+  const results: ExtractResult[] = [];
+  for (let i = 0; i < images.length; i += max) {
+    const chunk = images.slice(i, i + max);
+    const raw = await ai.json<RawExtract>(extractPrompt(d, note, chunk.length), { ...opts, images: chunk, tier: opts.tier ?? "complex" });
+    results.push(toDrafts(raw, d, `${batchKey}${i}`));
+  }
+  const drafts: Draft[] = [];
+  for (const r of results) {
+    for (const dr of r.drafts) {
+      const dup = drafts.find((x) => x.date === dr.date && Math.abs(x.amount - dr.amount) < 0.01 && normalizeMerchant(x.merchant) === normalizeMerchant(dr.merchant));
+      if (dup && !dr.duplicateOf) {
+        dr.duplicateOf = dup.key;
+        dr.include = false;
+      }
+      drafts.push(dr);
+    }
+  }
+  return {
+    docType: "mixed",
+    summary: results.map((r) => r.summary).filter(Boolean).join(" "),
+    drafts,
+    payslip: results.find((r) => r.payslip)?.payslip ?? null,
+    balances: results.flatMap((r) => r.balances),
+    statementTotal: null,
+    warnings: results.flatMap((r) => r.warnings),
+  };
+}
+
+export function draftToTxn(dr: Draft, source: Txn["source"], batchId: string): Txn {
+  const { key: _k, include: _i, duplicateOf: _d, question: _q, fixedMatch: _f, learned: _l, ...rest } = dr;
+  void _k;
+  void _i;
+  void _d;
+  void _q;
+  void _f;
+  void _l;
+  const t: Txn = { ...rest, id: uid("t"), source, batchId, createdAt: Date.now() };
+  // drop empty optional fields to keep documents small
+  for (const k of Object.keys(t) as (keyof Txn)[]) {
+    const v = t[k];
+    if (v === undefined || v === null || v === "") delete t[k];
+  }
+  return t;
+}
+
+// =====================================================================================
+// 2. Fixed expenses from a description
+// =====================================================================================
+
+export async function parseFixed(ai: AI, text: string): Promise<FixedExpense[]> {
+  const cats = CATEGORIES.filter((c) => c.kind !== "income").map((c) => `${c.id} = ${c.label}`).join(", ");
+  const raw = await ai.json<{ items?: Partial<FixedExpense>[] }>(
+    `The user (Israel) describes their recurring expenses. Turn it into a list. Text:
+"""
+${text}
+"""
+Categories: ${cats}
+kind is one of: rent, bill, subscription, insurance, loan, savings, education, other.
+frequency is monthly | bimonthly | quarterly | yearly (Israeli water/arnona bills are often bimonthly; amounts are per charge).
+essential: true for things needed to live (rent, utilities, basic phone, health insurance), false for optional (streaming, gym...).
+Reply with only JSON: {"items":[{"name":"","amount":0,"category":"","kind":"bill","frequency":"monthly","day":null,"essential":true,"provider":null,"endDate":null,"note":null}]}
+endDate as YYYY-MM only for things that end (loans). Names in Hebrew as the user wrote them.`,
+    { tier: "default" },
+  );
+  return (raw.items ?? [])
+    .filter((x) => x && x.name && num(x.amount))
+    .map((x) => ({
+      id: uid("f"),
+      name: String(x.name),
+      amount: Math.abs(num(x.amount)!),
+      category: x.category && CAT[x.category] ? x.category : "other",
+      kind: (x.kind as FixedExpense["kind"]) ?? "bill",
+      frequency: (["monthly", "bimonthly", "quarterly", "yearly"].includes(String(x.frequency)) ? x.frequency : "monthly") as FixedExpense["frequency"],
+      day: num(x.day) ?? undefined,
+      essential: x.essential ?? true,
+      provider: x.provider ?? undefined,
+      endDate: x.endDate ?? undefined,
+      note: x.note ?? undefined,
+      active: true,
+    }));
+}
+
+// =====================================================================================
+// 3. The monthly report: honest critique
+// =====================================================================================
+
+const TONES: Record<Tone, string> = {
+  gentle: "Tone: a warm, encouraging coach. Truthful about problems, but leads with what is working and frames fixes as next steps.",
+  honest:
+    "Tone: a sharp friend who happens to be a CFO. Direct and specific, no sugar-coating, no lecturing, no filler. Says clearly what is a mistake and what is fine.",
+  brutal:
+    "Tone: roast mode. Unsparing, witty, a little savage about the numbers and habits (never about the person's worth, body, family or identity). Every jab must be backed by a number from the data, and the advice must still be genuinely useful.",
+};
+
+/** A compact, numbers-only picture of the person's finances for the AI. */
+export function financeContext(d: AppData, month: string, opts: { maxTxns?: number } = {}) {
+  const s = monthSummary(d, month);
+  const b = baseline(d, month, 3);
+  const txns = monthTxns(d, month);
+  const maxTxns = opts.maxTxns ?? 260;
+  const listed = [...txns]
+    .filter((t) => t.kind !== "transfer")
+    .sort((a, b2) => b2.amount - a.amount)
+    .slice(0, maxTxns)
+    .sort((a, b2) => (a.date < b2.date ? -1 : 1));
+  const months = monthsWithData(d).filter((m) => m <= month).slice(-6);
+  const nw = netWorth(d.accounts);
+  const hs = healthScore(d, month);
+  const plans = installmentPlans(d, month);
+  const prevCommitments = d.commitments.filter((c) => c.month === month);
+  return {
+    month,
+    monthName: monthName(month),
+    profile: d.profile
+      ? {
+          age: d.profile.age,
+          household: d.profile.household,
+          city: d.profile.city,
+          employment: d.profile.employment,
+          expectedNetIncome: d.profile.expectedNetIncome,
+          savingsTargetPct: d.profile.savingsTarget,
+          whatMoneyIsFor: d.profile.values,
+          wantsToFix: d.profile.painPoints,
+        }
+      : null,
+    totals: {
+      income: r0(s.income),
+      spend: r0(s.spend),
+      invested: r0(s.invest),
+      leftOver: r0(s.net),
+      savingsRatePct: Math.round(s.savingsRate * 100),
+      need: r0(s.byNecessity.need),
+      want: r0(s.byNecessity.want),
+      fixedLinked: r0(s.fixed),
+      transactions: s.count,
+    },
+    baseline3m: b.months.length
+      ? { months: b.months, income: r0(b.income), spend: r0(b.spend), invested: r0(b.invest), savingsRatePct: Math.round(b.savingsRate * 100) }
+      : null,
+    categories: Object.entries(s.byCategory)
+      .filter(([, v]) => Math.abs(v) >= 1)
+      .sort((a, b2) => b2[1] - a[1])
+      .map(([c, v]) => ({ id: c, name: catLabel(c), spend: r0(v), usual: b.byCategory[c] !== undefined ? r0(b.byCategory[c]) : null, budget: d.budgets[c] ?? null })),
+    history: months.map((m) => {
+      const x = monthSummary(d, m);
+      return { month: m, income: r0(x.income), spend: r0(x.spend), invested: r0(x.invest) };
+    }),
+    topMerchants: s.topMerchants.slice(0, 15).map((m) => ({ name: m.name, total: r0(m.total), count: m.count, category: m.category })),
+    transactions: listed.map((t) => {
+      const parts = [t.date.slice(5), t.kind === "expense" ? "" : t.kind, t.merchant, r0(t.amount), t.category];
+      if (t.note) parts.push(`note:${t.note}`);
+      if (t.installment) parts.push(`installment ${t.installment.index}/${t.installment.total}`);
+      if (t.worth) parts.push(`user-rated:${t.worth}`);
+      if (t.fixedId) parts.push("fixed");
+      return parts.filter((x) => x !== "").join(" | ");
+    }),
+    transactionsOmitted: Math.max(0, txns.length - listed.length),
+    fixed: d.fixed
+      .filter((f) => f.active)
+      .map((f) => ({ name: f.name, amount: f.amount, frequency: f.frequency, category: catLabel(f.category), essential: f.essential, provider: f.provider, lastReviewed: f.lastReviewed })),
+    fixedMonthlyTotal: r0(fixedMonthlyTotal(d.fixed, month)),
+    fixedThisMonth: fixedStatus(d, month).map((x) => ({ name: x.fixed.name, state: x.state, paid: r0(x.paid) })),
+    untrackedRecurring: detectRecurring(d, month).slice(0, 10).map((r) => ({ merchant: r.merchant, avg: r0(r.avg), months: r.months })),
+    priceIncreases: priceChanges(d, month),
+    spikes: anomalies(d, month).map((a) => ({ category: catLabel(a.category), now: r0(a.now), usual: r0(a.usual) })),
+    smallFrequentLeaks: leaks(d, month).map((l) => ({ category: catLabel(l.category), count: l.count, total: r0(l.total), yearly: r0(l.yearly) })),
+    regretted: txns.filter((t) => t.worth === "regret").map((t) => `${t.merchant} ₪${r0(t.amount)}`),
+    lovedOnes: txns.filter((t) => t.worth === "worth").map((t) => `${t.merchant} ₪${r0(t.amount)}`),
+    openInstallments: plans.map((p) => ({ merchant: p.merchant, perMonth: r0(p.amount), left: p.remaining, endMonth: p.endMonth })),
+    budgets: budgetLines(d, month).map((l) => ({ category: catLabel(l.category), limit: l.limit, spent: r0(l.spent), state: l.state })),
+    accounts: d.accounts.map((a: Account) => ({
+      name: a.name,
+      type: a.type,
+      balance: r0(a.balance),
+      monthlyContribution: a.monthlyContribution,
+      feeDepositPct: a.feeDeposit,
+      feeBalancePct: a.feeBalance,
+      track: a.track,
+      interestRatePct: a.interestRate,
+    })),
+    netWorth: { net: r0(nw.net), liquid: r0(nw.liquid), longTerm: r0(nw.longTerm), invested: r0(nw.invested), debts: r0(nw.debts) },
+    goals: d.goals.map((g) => ({ name: g.name, target: g.target, saved: g.saved, deadline: g.deadline })),
+    healthScore: { score: hs.score, parts: hs.parts.map((p) => ({ label: p.label, score: p.score, value: p.value })) },
+    payslip: d.months[month]?.payslip ?? null,
+    journal: d.months[month]?.journal ?? null,
+    commitmentsForThisMonth: prevCommitments.map((c) => ({ text: c.text, ...checkCommitment(c, d) })),
+    hourlyNetWage: r0(hourlyRate(d)),
+    yearsToFreedom: (() => {
+      const y = yearsToFreedom(nw.invested + nw.longTerm, Math.max(0, s.income - s.spend), Math.max(1, b.spend || s.spend));
+      return y === null ? null : Math.round(y);
+    })(),
+  };
+}
+
+export function reportPrompt(d: AppData, month: string, tone: Tone): string {
+  const ctx = financeContext(d, month);
+  const partial = month === currentMonth() ? `NOTE: ${monthName(month)} is still in progress (today ${todayStr()}); judge pace, not totals, and say so.` : "";
+  return `You are the user's personal CFO and the most honest financial advisor they have ever had. They are Israeli, they use this app to manage money smarter, and they explicitly asked for real, honest criticism — what to cut, what NOT to cut, and how they are actually doing. Write in natural, fluent Hebrew (male second person singular unless the data says otherwise). ${TONES[tone]}
+
+Judge by these principles (Israeli context):
+${principlesForPrompt()}
+
+Current Israeli facts:
+${ISRAEL_FACTS.map((f) => `- ${f}`).join("\n")}
+
+THE DATA for ${monthName(month)} (₪, all amounts monthly unless stated). Use ONLY these numbers — never invent figures; when you compute something, it must follow from them. "user-rated:regret" means the user said the purchase was not worth it; "worth" means they loved it.
+${partial}
+\`\`\`json
+${JSON.stringify(ctx)}
+\`\`\`
+
+WHAT TO WRITE
+- Be specific: name merchants, categories and shekel amounts. No generic advice that could apply to anyone ("make a budget") unless tied to their numbers.
+- cuts: concrete line items. verdict "cut" (stop), "reduce" (do less/cheaper), "keep" (fine as is), "protect" (aligned with what they value — explicitly tell them NOT to cut it), "reconsider" (needs a decision). Include at least one keep/protect item when the data supports it. monthlySaving is a realistic ₪ estimate.
+- actions: the 3–5 highest-impact moves for next month, ordered by ₪ impact ÷ effort. Fixed-cost reductions and debt first. amount = estimated monthly ₪ impact.
+- problems: real issues with their ₪ cost. wins: real good things (can be empty if there are none — do not flatter).
+- patterns: behavioural observations (timing, frequency, emotional/impulse spending, lifestyle creep) — only if the data shows them.
+- investing: one paragraph on savings, investments, fees and the long term, with Israeli specifics (keren hishtalmut, pension fees, index funds), or "" if no relevant data.
+- israel: 0–3 Israel-specific opportunities that fit THIS user (tax credit points, keren hishtalmut, electricity supplier, cellular plan, insurance double-coverage, bank fees).
+- commitmentsReview: judge each of last month's commitments if any were given (status kept|broken|partial|open + short comment).
+- suggestedCommitments: 1–3 measurable commitments for next month; when it is a spending ceiling, give category id and targetAmount.
+- score 0–100 and grade (A+, A, B, C, D, F) for how well this month was managed relative to their income and goals; headline is one punchy Hebrew sentence (the verdict); verdict is 2–4 sentences.
+- potentialMonthly: total realistic monthly ₪ they could free up.
+
+Reply with only this JSON:
+{"score":0,"grade":"B","headline":"","verdict":"","wins":[{"title":"","detail":"","amount":0}],"problems":[{"title":"","detail":"","amount":0,"category":""}],"cuts":[{"what":"","verdict":"reduce","why":"","monthlySaving":0}],"actions":[{"title":"","detail":"","amount":0}],"patterns":[""],"investing":"","israel":[""],"commitmentsReview":[{"text":"","status":"kept","comment":""}],"suggestedCommitments":[{"text":"","category":null,"targetAmount":null}],"potentialMonthly":0}`;
+}
+
+export async function generateReport(ai: AI, d: AppData, month: string, tone: Tone, opts: AskOptions = {}): Promise<MonthReport> {
+  const raw = await ai.json<Partial<MonthReport>>(reportPrompt(d, month, tone), { tier: "complex", cache: false, ...opts });
+  const arr = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
+  return {
+    id: `r-${month}`,
+    month,
+    createdAt: Date.now(),
+    tone,
+    score: Math.max(0, Math.min(100, Number(raw.score) || 0)),
+    grade: String(raw.grade ?? "—").slice(0, 3),
+    headline: String(raw.headline ?? ""),
+    verdict: String(raw.verdict ?? ""),
+    wins: arr(raw.wins),
+    problems: arr(raw.problems),
+    cuts: arr(raw.cuts),
+    actions: arr(raw.actions),
+    patterns: arr<string>(raw.patterns).map(String),
+    investing: raw.investing ? String(raw.investing) : "",
+    israel: arr<string>(raw.israel).map(String).filter(Boolean),
+    commitmentsReview: arr(raw.commitmentsReview),
+    suggestedCommitments: arr(raw.suggestedCommitments),
+    potentialMonthly: Number(raw.potentialMonthly) || 0,
+  };
+}
+
+// =====================================================================================
+// 4. The CFO chat, with tools that read the person's real numbers
+// =====================================================================================
+
+export function chatRules(d: AppData): string {
+  const month = currentMonth();
+  const ctx = financeContext(d, month, { maxTxns: 60 });
+  const prev = addMonths(month, -1);
+  const prevCtx = d.months[prev] ? financeContext(d, prev, { maxTxns: 0 }) : null;
+  return `You are "המצפן", the user's personal CFO inside their finance app. Answer in Hebrew, concisely (short paragraphs or tight bullet lists, no headings unless asked), honestly and specifically, using their real numbers. If you need numbers that are not in the snapshot, call the tools — never guess figures. When you give advice, ground it in these principles:
+${principlesForPrompt()}
+Israeli facts: ${ISRAEL_FACTS.join("; ")}.
+Today is ${todayStr()}. Tone preference: ${d.profile?.tone ?? "honest"}. Never recommend specific stocks; index funds, fees, and structure are fine. Remind them only when needed that you are not a licensed advisor.
+
+SNAPSHOT (this month so far):
+${JSON.stringify(ctx)}
+${prevCtx ? `\nLAST MONTH TOTALS: ${JSON.stringify({ totals: prevCtx.totals, categories: prevCtx.categories })}` : ""}`;
+}
+
+export function chatTools(d: AppData): AITool[] {
+  return [
+    {
+      name: "query_transactions",
+      description:
+        "Search the user's transactions. Returns up to 80 rows (date, merchant, amount, kind, category, note) plus the total of all matches. Filter by month (YYYY-MM), from/to months, category id, merchant text, kind, min/max amount.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          month: { type: "string" },
+          fromMonth: { type: "string" },
+          toMonth: { type: "string" },
+          category: { type: "string" },
+          merchant: { type: "string" },
+          kind: { type: "string", enum: ["expense", "income", "refund", "transfer", "investment"] },
+          min: { type: "number" },
+          max: { type: "number" },
+        },
+      },
+      execute(input) {
+        const q = input as Record<string, string | number | undefined>;
+        const m = q.merchant ? normalizeMerchant(String(q.merchant)) : "";
+        const rows = allTxns(d).filter((t) => {
+          const tm = t.date.slice(0, 7);
+          if (q.month && tm !== q.month) return false;
+          if (q.fromMonth && tm < String(q.fromMonth)) return false;
+          if (q.toMonth && tm > String(q.toMonth)) return false;
+          if (q.category && t.category !== q.category) return false;
+          if (q.kind && t.kind !== q.kind) return false;
+          if (q.min !== undefined && t.amount < Number(q.min)) return false;
+          if (q.max !== undefined && t.amount > Number(q.max)) return false;
+          if (m && !normalizeMerchant(t.merchant).includes(m) && !normalizeMerchant(t.note ?? "").includes(m)) return false;
+          return true;
+        });
+        return {
+          count: rows.length,
+          total: r0(rows.reduce((a, t) => a + (t.kind === "refund" ? -t.amount : t.amount), 0)),
+          rows: rows.slice(0, 80).map((t) => ({ date: t.date, merchant: t.merchant, amount: t.amount, kind: t.kind, category: t.category, note: t.note })),
+        };
+      },
+    },
+    {
+      name: "month_summary",
+      description: "Totals for one month (YYYY-MM): income, spend, invested, savings rate, spend per category, top merchants.",
+      inputSchema: { type: "object", properties: { month: { type: "string" } }, required: ["month"] },
+      execute(input) {
+        const month = String(input.month || currentMonth());
+        const s = monthSummary(d, month);
+        return {
+          month,
+          income: r0(s.income),
+          spend: r0(s.spend),
+          invested: r0(s.invest),
+          savingsRatePct: Math.round(s.savingsRate * 100),
+          categories: Object.fromEntries(Object.entries(s.byCategory).map(([k, v]) => [k, r0(v)])),
+          topMerchants: s.topMerchants.slice(0, 10).map((x) => ({ name: x.name, total: r0(x.total), count: x.count })),
+        };
+      },
+    },
+    {
+      name: "plan_and_wealth",
+      description: "The user's fixed expenses, accounts (balances, fees), goals, budgets, open installment plans and safe-to-spend for this month.",
+      execute() {
+        const sts = safeToSpend(d);
+        return {
+          fixed: d.fixed.filter((f) => f.active).map((f) => ({ name: f.name, amount: f.amount, frequency: f.frequency, essential: f.essential })),
+          accounts: d.accounts.map((a) => ({ name: a.name, type: a.type, balance: a.balance, feeDeposit: a.feeDeposit, feeBalance: a.feeBalance, monthly: a.monthlyContribution })),
+          goals: d.goals,
+          budgets: d.budgets,
+          installments: installmentPlans(d).map((p) => ({ merchant: p.merchant, perMonth: p.amount, left: p.remaining })),
+          safeToSpend: { left: r0(sts.left), perDay: r0(sts.perDay), daysLeft: sts.daysLeft },
+        };
+      },
+    },
+    {
+      name: "compound",
+      description: "Future value calculator: lump sum + monthly deposit at an annual return for N years (monthly compounding). Use for 'what if I invested X' questions.",
+      inputSchema: {
+        type: "object",
+        properties: { start: { type: "number" }, monthly: { type: "number" }, annualReturnPct: { type: "number" }, years: { type: "number" } },
+        required: ["monthly", "years"],
+      },
+      execute(input) {
+        const v = futureValue(Number(input.start ?? 0), Number(input.monthly ?? 0), Number(input.annualReturnPct ?? 5) / 100, Number(input.years ?? 10));
+        return { futureValue: r0(v), contributed: r0(Number(input.start ?? 0) + Number(input.monthly ?? 0) * 12 * Number(input.years ?? 10)) };
+      },
+    },
+  ];
+}
+
+// =====================================================================================
+// 5. Should I buy it?
+// =====================================================================================
+
+export interface PurchaseVerdict {
+  verdict: "buy" | "wait" | "skip" | "cheaper";
+  headline: string;
+  reasons: string[];
+  alternative?: string;
+  waitDays?: number;
+}
+
+export async function judgePurchase(
+  ai: AI,
+  d: AppData,
+  p: { item: string; price: number; why: string; wantedFor: string; installments: number },
+  facts: Record<string, unknown>,
+): Promise<PurchaseVerdict> {
+  const ctx = financeContext(d, currentMonth(), { maxTxns: 0 });
+  const raw = await ai.json<PurchaseVerdict>(
+    `You are the user's honest personal CFO (Israel). They are thinking of buying something. Decide: buy, wait, skip, or cheaper (buy a cheaper alternative). Hebrew, direct, specific to their numbers. Tone: ${d.profile?.tone ?? "honest"}.
+Item: ${p.item}
+Price: ₪${p.price}${p.installments > 1 ? ` in ${p.installments} installments` : ""}
+Why they want it: ${p.why || "(not given)"}
+How long they have wanted it: ${p.wantedFor || "(not given)"}
+Pre-computed facts: ${JSON.stringify(facts)}
+Their finances: ${JSON.stringify({ totals: ctx.totals, baseline3m: ctx.baseline3m, goals: ctx.goals, netWorth: ctx.netWorth, openInstallments: ctx.openInstallments, values: ctx.profile?.whatMoneyIsFor })}
+Principles: waiting rule (72h over ₪300, 30 days over ₪1,500 for unplanned wants), installments are disguised debt, emergency fund first, experiences/time > things, spend freely on what they truly value.
+Reply with only JSON: {"verdict":"wait","headline":"one sentence","reasons":["2-4 short reasons with numbers"],"alternative":"optional cheaper/smarter option or null","waitDays":null}`,
+    { tier: "default", cache: false },
+  );
+  return {
+    verdict: (["buy", "wait", "skip", "cheaper"].includes(raw.verdict) ? raw.verdict : "wait") as PurchaseVerdict["verdict"],
+    headline: String(raw.headline ?? ""),
+    reasons: Array.isArray(raw.reasons) ? raw.reasons.map(String).slice(0, 5) : [],
+    alternative: raw.alternative ? String(raw.alternative) : undefined,
+    waitDays: typeof raw.waitDays === "number" ? raw.waitDays : undefined,
+  };
+}
+
+// =====================================================================================
+// 6. Market check for a fixed bill (web search, no personal data)
+// =====================================================================================
+
+export async function marketCheck(ai: AI, f: FixedExpense, onText?: (t: string) => void) {
+  return ai.ask(
+    `בישראל, היום ${todayStr()}. אני משלם ₪${f.amount} ${f.frequency === "monthly" ? "לחודש" : "לחיוב"} על: ${catLabel(f.category)} — ${f.name}.
+חפש מחירים עדכניים בשוק הישראלי לשירות מהסוג הזה ותגיד בקצרה ובעברית: האם אני משלם יותר מדי, מה החלופות הזולות כרגע (עם מחירים), ומה בדיוק לעשות (למשל מה להגיד בשיחה לשימור לקוחות). עד 8 שורות.`,
+    { webSearch: true, tier: "default", onText },
+  );
+}
+
+// =====================================================================================
+// 7. One-line insight for the home screen (cheap, cached per day)
+// =====================================================================================
+
+export async function dailyNudge(ai: AI, d: AppData): Promise<string> {
+  const month = currentMonth();
+  const s = monthSummary(d, month);
+  const sts = safeToSpend(d, month);
+  const top = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1])[0];
+  const r = await ai.ask(
+    `כתוב משפט אחד בעברית (עד 22 מילים), חד ואישי, כתזכורת יומית למשתמש באפליקציית כספים. בלי אימוג'י, בלי מירכאות. נתונים: נשאר להוציא החודש ₪${r0(sts.left)}, ₪${r0(sts.perDay)} ליום, ${sts.daysLeft} ימים. הוצאה הכי גדולה: ${top ? `${catLabel(top[0])} ₪${r0(top[1])}` : "אין"}. טון: ${d.profile?.tone ?? "honest"}.`,
+    { tier: "quick", cache: { gcTime: 6 * 3600 * 1000 } },
+  );
+  return r.text.trim();
+}
+
+export { CATEGORIES };
