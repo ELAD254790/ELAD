@@ -64,7 +64,7 @@ export function buildInsights(d: AppData, month: string): Insight[] {
     });
   }
 
-  if (isCurrent && s.count > 0) {
+  if (isCurrent && s.count > 0 && Math.max(s.income, d.profile?.expectedNetIncome ?? 0) > 0) {
     const sts = safeToSpend(d, month, today);
     if (sts.left < 0) {
       out.push({

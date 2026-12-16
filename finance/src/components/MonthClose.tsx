@@ -87,7 +87,7 @@ export function GettingStarted({ d }: { d: AppData }) {
           </p>
         </div>
         <a className="btn accent sm" href={next.href}>
-          {next.label}
+          לצעד הבא
         </a>
       </div>
       <div className="progress" style={{ marginBottom: 12 }}>

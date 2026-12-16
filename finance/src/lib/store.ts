@@ -135,6 +135,7 @@ class Store {
   private db: DocStore | null = null;
   private docs: Docs = {};
   private undoStack: UndoEntry[] = [];
+  private overlay = new Map<string, DocBody | null>();
   private writeErrors = new Set<(msg: string) => void>();
 
   subscribe = (fn: () => void) => {
@@ -154,16 +155,21 @@ class Store {
     this.listeners.forEach((l) => l());
   }
 
-  async start() {
+  async start(injected?: DocStore) {
     const slowTimer = setTimeout(() => {
       if (!this.state.fresh) this.set({ slow: true });
     }, 10000);
     try {
-      this.db = await openStore();
+      this.db = injected ?? (await openStore());
       this.set({ storeKind: this.db.kind });
       this.db.listen(
         (docs, fresh) => {
           this.docs = { ...docs };
+          // writes still on their way are newer than any snapshot that does not show them yet
+          for (const [id, body] of this.overlay) {
+            if (body === null) delete this.docs[id];
+            else this.docs[id] = body;
+          }
           const data = docsToData(this.docs);
           // keep device-local secrets
           data.settings.apiKey = this.state.data.settings.apiKey ?? data.settings.apiKey;
@@ -189,8 +195,9 @@ class Store {
       this.undoStack.push({ label: undoLabel, docs: prev });
       if (this.undoStack.length > 25) this.undoStack.shift();
     }
-    // optimistic local update
+    // optimistic local update, kept on top of incoming snapshots until the write lands
     for (const [id, body] of entries) {
+      this.overlay.set(id, body);
       if (body === null) delete this.docs[id];
       else this.docs[id] = body;
     }
@@ -206,6 +213,8 @@ class Store {
         } catch (e) {
           const msg = e instanceof StoreError ? e.message : "השמירה נכשלה. בדוק חיבור ונסה שוב.";
           this.writeErrors.forEach((f) => f(msg));
+        } finally {
+          if (this.overlay.get(id) === body) this.overlay.delete(id);
         }
       }),
     );
@@ -399,6 +408,7 @@ class Store {
 }
 
 export const store = new Store();
+export { Store };
 
 export function useStore(): State {
   return useSyncExternalStore(store.subscribe, store.get, store.get);

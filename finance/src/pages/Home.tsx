@@ -116,10 +116,29 @@ export default function Home() {
             {isCurrent && sts.incomeIsExpected && <span className="mark">לפי הכנסה צפויה</span>}
           </div>
           <div>
-            <div className={`big money ${heroValue < 0 ? "" : ""}`} style={heroValue < 0 ? { color: "#ff8a7a" } : undefined}>
-              {ils(heroValue)}
-            </div>
-            {isCurrent ? (
+            {isCurrent && sts.income <= 0 ? (
+              <div>
+                <div className="big" style={{ fontSize: "clamp(30px,4vw,44px)" }}>
+                  עוד אין הכנסה החודש
+                </div>
+                <p style={{ marginTop: 10, opacity: 0.85 }}>
+                  כדי לחשב כמה נשאר, רשום את המשכורת (צילום של העו״ש או התלוש) או הגדר הכנסה צפויה.
+                </p>
+                <div className="row wrap" style={{ marginTop: 12 }}>
+                  <a className="btn accent sm" href="#add">
+                    הוסף הכנסה
+                  </a>
+                  <a className="btn sm" href="#settings" style={{ background: "transparent", color: "inherit", borderColor: "currentColor" }}>
+                    הכנסה צפויה
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="big money" style={heroValue < 0 ? { color: "#ff8a7a" } : undefined}>
+                {ils(heroValue)}
+              </div>
+            )}
+            {isCurrent && sts.income <= 0 ? null : isCurrent ? (
               <p style={{ marginTop: 12, opacity: 0.85 }}>
                 {heroValue > 0 ? (
                   <>
@@ -137,7 +156,7 @@ export default function Home() {
               </p>
             )}
           </div>
-          {isCurrent && (
+          {isCurrent && sts.income > 0 && (
             <div>
               <div className="meter" aria-label={`נוצל ${pct(spentShare)} מהתקציב החודשי`}>
                 <i style={{ width: `${spentShare * 100}%` }} />
@@ -349,6 +368,7 @@ function headline(d: ReturnType<typeof useData>, month: string, s: ReturnType<ty
   const isCurrent = month === currentMonth();
   if (s.count === 0) return isCurrent ? "בוא נתחיל את החודש" : `אין נתונים ל${monthName(month, false)}`;
   if (isCurrent) {
+    if (sts.income <= 0) return `הוצאת עד עכשיו ${ils(s.spend)}`;
     if (sts.left < 0) return `חרגת מהתוכנית ב-${ils(-sts.left)}`;
     if (sts.pace > 1.15) return "הקצב גבוה מהתוכנית";
     if (sts.pace > 0 && sts.pace < 0.9) return "אתה בשליטה החודש";
