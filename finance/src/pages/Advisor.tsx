@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Send, Sparkles, RotateCcw, Mic, Check, X, Trash2, ShoppingBag, MessageCircle, FileText, CalendarDays } from "lucide-react";
 import { YearReview } from "../components/YearReview";
+import { Rich } from "../components/Rich";
 import { store, useData } from "../lib/store";
-import { useAI, useDictation, useMonth } from "../lib/services";
+import { takeIntent, useAI, useDictation, useMonth } from "../lib/services";
 import { chatRules, chatTools, generateReport, judgePurchase, type PurchaseVerdict } from "../lib/ai";
 import { AIError, type Turn } from "../lib/platform";
 import { addMonths, currentMonth, ils, monthName, uid } from "../lib/format";
@@ -17,7 +18,11 @@ import { TONE_INFO } from "./Welcome";
 type Tab = "report" | "chat" | "buy" | "year";
 
 export default function Advisor() {
-  const [tab, setTab] = useState<Tab>("report");
+  const [ask] = useState(() => {
+    const i = takeIntent();
+    return i?.type === "ask" ? i.text : null;
+  });
+  const [tab, setTab] = useState<Tab>(ask ? "chat" : "report");
   return (
     <div className="page">
       <div className="page-head">
@@ -38,7 +43,7 @@ export default function Advisor() {
         />
       </div>
       {tab === "report" && <Report />}
-      {tab === "chat" && <Chat />}
+      {tab === "chat" && <Chat initial={ask} />}
       {tab === "buy" && <Buy />}
       {tab === "year" && <YearReview />}
     </div>
@@ -454,7 +459,7 @@ const STARTERS = [
   "אם הייתי מוריד משלוחים בחצי, כמה זה היה שווה בעוד 10 שנים?",
 ];
 
-function Chat() {
+function Chat({ initial }: { initial?: string | null }) {
   const d = useData();
   const ai = useAI();
   const dict = useDictation();
@@ -468,6 +473,11 @@ function Chat() {
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [msgs.length, live]);
+
+  // a question handed over from a transaction: put it in the box, the person sends it
+  useEffect(() => {
+    if (initial) setText(initial);
+  }, [initial]);
 
   useEffect(() => {
     if (!dict) return;
@@ -523,10 +533,10 @@ function Chat() {
       <div className="chat">
         {msgs.map((m, i) => (
           <div key={i} className={`msg ${m.role}`}>
-            {m.content}
+            {m.role === "assistant" ? <Rich text={m.content} /> : m.content}
           </div>
         ))}
-        {live !== null && <div className="msg assistant">{live || "חושב…"}</div>}
+        {live !== null && <div className="msg assistant">{live ? <Rich text={live} /> : "חושב…"}</div>}
         <div ref={end} />
       </div>
       <div className="sticky-bar">

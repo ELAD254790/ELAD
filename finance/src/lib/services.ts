@@ -111,7 +111,11 @@ export function useRoute(): Route {
 }
 
 // a tiny message bus between pages (e.g. "open the editor for this transaction")
-type Intent = { type: "edit-txn"; id: string } | { type: "filter"; category?: string; date?: string } | { type: "prefill"; text: string };
+type Intent =
+  | { type: "edit-txn"; id: string }
+  | { type: "filter"; category?: string; date?: string }
+  | { type: "prefill"; text: string }
+  | { type: "ask"; text: string };
 let intent: Intent | null = null;
 export function setIntent(i: Intent) {
   intent = i;

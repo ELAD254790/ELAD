@@ -1631,3 +1631,17 @@ input[type="range"] {
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--bg) 25%, transparent);
 }
+.rich {
+  display: grid;
+  gap: 8px;
+}
+.rich ul,
+.rich ol {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 4px;
+}
+.msg.assistant {
+  white-space: normal;
+}

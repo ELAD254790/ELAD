@@ -4,7 +4,7 @@ import { useAI } from "../lib/services";
 import { suggestCategories, type CatSuggestion } from "../lib/ai";
 import type { AIError } from "../lib/platform";
 import { store, useData } from "../lib/store";
-import { takeIntent, useMonth } from "../lib/services";
+import { go, setIntent, takeIntent, useMonth } from "../lib/services";
 import { allTxns, spendValue } from "../lib/analytics";
 import { CATEGORIES, catLabel, CAT, normalizeMerchant } from "../lib/categories";
 import { dayLabel, ils, monthName, monthOf } from "../lib/format";
@@ -248,6 +248,10 @@ export default function Activity() {
       {editing && (
         <TxnEditor
           value={editing}
+          onAsk={(q) => {
+            setIntent({ type: "ask", text: q });
+            go("advisor");
+          }}
           onClose={() => setEditing(null)}
           onDelete={async () => {
             await store.deleteTxns([editing.id]);

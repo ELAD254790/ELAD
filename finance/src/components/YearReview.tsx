@@ -10,6 +10,7 @@ import { currentMonth, ils, monthName, pct, uid } from "../lib/format";
 import { catLabel } from "../lib/categories";
 import { Money, Seg, toast } from "./ui";
 import { TONE_INFO } from "../pages/Welcome";
+import { Rich } from "./Rich";
 
 export function YearReview() {
   const d = useData();
@@ -97,8 +98,8 @@ export function YearReview() {
               <h2>{r.title}</h2>
               <span className="vchip v-protect">{r.grade}</span>
             </div>
-            <div className="prose" style={{ fontSize: 17, lineHeight: 1.7 }}>
-              {r.letter}
+            <div style={{ fontSize: 17, lineHeight: 1.7, maxWidth: "70ch" }}>
+              <Rich text={r.letter} />
             </div>
           </section>
           <aside className="stack">

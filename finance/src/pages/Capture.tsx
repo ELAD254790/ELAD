@@ -6,7 +6,7 @@ import { useAI, useDictation, takeIntent } from "../lib/services";
 import { extract, draftToTxn, planJobs, type ExtractResult } from "../lib/ai";
 import { AIError, aiMessage, hotRestore, hotSnapshot } from "../lib/platform";
 import type { Draft, Payslip, Txn } from "../lib/types";
-import { catLabel, catsForKind, CAT } from "../lib/categories";
+import { catLabel, catsForKind, CAT, guessCategory, normalizeMerchant } from "../lib/categories";
 import { CatIcon, Money, toast, Empty } from "../components/ui";
 import { TxnEditor, KIND_LABEL } from "../components/TxnEditor";
 import { ils, shortDate, todayStr, uid, monthOf, monthName, currentMonth } from "../lib/format";
@@ -44,6 +44,7 @@ export default function Capture() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Txn[]>([]);
   const [manual, setManual] = useState(false);
+  const [view, setView] = useState<"all" | "check" | "dups">("all");
   const ctl = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const urls = useMemo(() => files.map((f) => (fileKind(f) === "image" ? URL.createObjectURL(f) : "")), [files]);
@@ -164,6 +165,7 @@ export default function Capture() {
       });
       setResult(r);
       setDrafts(r.drafts);
+      setView("all");
       setPhase("review");
       if (!r.drafts.length && !r.payslip && !r.balances.length) setError("לא מצאתי תנועות. נסה צילום חד יותר או הסבר בטקסט.");
     } catch (e) {
@@ -214,6 +216,15 @@ export default function Capture() {
   };
 
   const setDraft = (key: string, patch: Partial<Draft>) => setDrafts((list) => list.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  /** A category fix applies to every row of the same merchant in this batch (rows with their own explanation keep theirs). */
+  const patchMerchant = (x: Draft, patch: Partial<Draft>) => {
+    if (!("category" in patch)) return setDraft(x.key, patch);
+    const key = normalizeMerchant(x.merchant);
+    const generic = ["transfers", "cash"].includes(guessCategory(x.merchant) ?? "");
+    const same = generic ? [] : drafts.filter((y) => y.key !== x.key && normalizeMerchant(y.merchant) === key && !y.note && y.kind === x.kind && y.category !== patch.category);
+    setDrafts((list) => list.map((y) => (y.key === x.key || same.some((z) => z.key === y.key) ? { ...y, ...patch } : y)));
+    if (same.length) toast(`עודכנו גם ${same.length} שורות נוספות של ${x.merchant}`);
+  };
 
   // --------------------------------------------------------------------------------- views
 
@@ -289,12 +300,18 @@ export default function Capture() {
         {error && <div className="banner">{error}</div>}
 
         <div className="row wrap" style={{ marginBottom: 12 }}>
-          <span className="chip solid">{include.length} לשמירה</span>
-          {low.length > 0 && <span className="chip warn">{low.length} כדאי לבדוק</span>}
+          <button className={`chip ${view === "all" ? "solid" : ""}`} onClick={() => setView("all")}>
+            {include.length} לשמירה
+          </button>
+          {low.length > 0 && (
+            <button className={`chip warn ${view === "check" ? "solid" : ""}`} onClick={() => setView(view === "check" ? "all" : "check")}>
+              {low.length} כדאי לבדוק
+            </button>
+          )}
           {dups.length > 0 && (
-            <span className="chip plane">
+            <button className={`chip plane ${view === "dups" ? "solid" : ""}`} onClick={() => setView(view === "dups" ? "all" : "dups")}>
               <Copy size={13} /> {dups.length} כפילויות סוננו
-            </span>
+            </button>
           )}
           {result?.statementTotal ? <Reconcile total={result.statementTotal} drafts={drafts} /> : null}
         </div>
@@ -303,9 +320,11 @@ export default function Capture() {
         {result?.balances?.length ? <BalancesCard balances={result.balances} /> : null}
 
         <div className="review">
-          {drafts.map((x) => (
-            <DraftRow key={x.key} x={x} onToggle={() => setDraft(x.key, { include: !x.include })} onEdit={() => setEditing(x)} onPatch={(p) => setDraft(x.key, p)} />
-          ))}
+          {drafts
+            .filter((x) => (view === "check" ? x.include && ((x.confidence ?? 1) < 0.7 || x.question) : view === "dups" ? x.duplicateOf : true))
+            .map((x) => (
+              <DraftRow key={x.key} x={x} onToggle={() => setDraft(x.key, { include: !x.include })} onEdit={() => setEditing(x)} onPatch={(p) => patchMerchant(x, p)} />
+            ))}
         </div>
 
         <div className="sticky-bar">

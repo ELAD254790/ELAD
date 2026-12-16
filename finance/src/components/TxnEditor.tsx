@@ -25,12 +25,14 @@ export function TxnEditor<T extends Editable>({
   onDelete,
   onClose,
   title = "עריכת תנועה",
+  onAsk,
 }: {
   value: T;
   onSave: (v: T) => void;
   onDelete?: () => void;
   onClose: () => void;
   title?: string;
+  onAsk?: (question: string) => void;
 }) {
   const d = useData();
   const [v, setV] = useState<T>(value);
@@ -168,6 +170,16 @@ export function TxnEditor<T extends Editable>({
                 ))}
             </select>
           </Field>
+        )}
+        {onAsk && v.kind === "expense" && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            style={{ justifySelf: "start" }}
+            onClick={() => onAsk(`הוצאתי ${v.amount} ש״ח ב${v.merchant} (${v.date}${v.note ? `, ${v.note}` : ""}). זה היה הגיוני? כמה אני מוציא שם בדרך כלל, ומה היית עושה במקומי?`)}
+          >
+            שאל את היועץ על ההוצאה הזו
+          </button>
         )}
         <div className="row" style={{ marginTop: 6 }}>
           {onDelete && (

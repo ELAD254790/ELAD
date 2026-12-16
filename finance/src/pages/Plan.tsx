@@ -11,6 +11,7 @@ import { CatIcon, Field, Money, NumInput, Seg, Sheet, Switch, toast } from "../c
 import { Bars } from "../charts/charts";
 import { ForecastCard } from "../components/Forecast";
 import { WhatIf } from "../components/WhatIf";
+import { Rich } from "../components/Rich";
 import type { AIError } from "../lib/platform";
 
 type Tab = "forecast" | "whatif" | "fixed" | "budget" | "goals" | "installments";
@@ -227,7 +228,7 @@ function Fixed() {
 
       {check && (
         <Sheet title={`בדיקת מחיר: ${check.f.name}`} onClose={() => setCheck(null)}>
-          <p className="prose">{check.text || "מחפש מחירים עדכניים…"}</p>
+          {check.text ? <Rich text={check.text} /> : <p className="muted">מחפש מחירים עדכניים…</p>}
           {!!check.sources?.length && (
             <div className="stack small" style={{ marginTop: 14, gap: 4 }}>
               <b>מקורות</b>
