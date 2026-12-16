@@ -1614,3 +1614,20 @@ input[type="range"] {
 .wrapped-card:first-child .muted {
   color: rgba(17, 17, 16, 0.7);
 }
+.explain {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.explain summary {
+  cursor: pointer;
+  opacity: 0.75;
+  min-height: 28px;
+}
+.explain-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--bg) 25%, transparent);
+}

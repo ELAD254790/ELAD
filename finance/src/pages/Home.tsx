@@ -156,6 +156,23 @@ export default function Home() {
                   )}
                 </span>
               </div>
+              <details className="explain">
+                <summary>איך זה מחושב?</summary>
+                <div className="explain-rows">
+                  <span>{sts.incomeIsExpected ? "הכנסה צפויה" : "הכנסה החודש"}</span>
+                  <span className="money">{ils(sts.income)}</span>
+                  <span>פחות מה שכבר הוצאת</span>
+                  <span className="money">{ils(-sts.spent)}</span>
+                  <span>פחות מה שכבר הפקדת לחיסכון</span>
+                  <span className="money">{ils(-sts.savedSoFar)}</span>
+                  <span>פחות יתרת יעד החיסכון ({d.profile?.savingsTarget ?? 15}%)</span>
+                  <span className="money">{ils(-Math.max(0, sts.savingsGoal - sts.savedSoFar))}</span>
+                  <span>פחות קבועות שעוד לא ירדו</span>
+                  <span className="money">{ils(-sts.fixedRemaining)}</span>
+                  <b>נשאר להוציא</b>
+                  <b className="money">{ils(sts.left)}</b>
+                </div>
+              </details>
             </div>
           )}
         </div>

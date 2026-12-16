@@ -17,7 +17,7 @@ import type {
 } from "./types";
 import { openStore, type DocBody, type DocStore, type Docs, StoreError } from "./platform";
 import { monthOf } from "./format";
-import { normalizeMerchant } from "./categories";
+import { guessCategory, normalizeMerchant } from "./categories";
 import { setHideAmounts } from "./format";
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -311,6 +311,9 @@ class Store {
     for (const p of pairs) {
       const key = normalizeMerchant(p.merchant);
       if (!key || key.length < 2) continue;
+      // Bit, PayBox, cash withdrawals: the same name covers anything, so never learn a category for it
+      const generic = guessCategory(p.merchant);
+      if ((generic === "transfers" || generic === "cash") && p.category !== generic) continue;
       const prev = rules[key];
       if (prev && prev.category === p.category && prev.necessity === p.necessity) {
         rules[key] = { ...prev, hits: prev.hits + 1, updatedAt: Date.now() };

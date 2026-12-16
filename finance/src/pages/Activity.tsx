@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, Search, Trash2, Tags, X } from "lucide-react";
+import { Download, Search, Trash2, Tags, X, Sparkles } from "lucide-react";
+import { useAI } from "../lib/services";
+import { suggestCategories, type CatSuggestion } from "../lib/ai";
+import type { AIError } from "../lib/platform";
 import { store, useData } from "../lib/store";
 import { takeIntent, useMonth } from "../lib/services";
 import { allTxns, spendValue } from "../lib/analytics";
@@ -23,6 +26,9 @@ export default function Activity() {
   const [editing, setEditing] = useState<Txn | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recat, setRecat] = useState(false);
+  const ai = useAI();
+  const [sugBusy, setSugBusy] = useState(false);
+  const [sugs, setSugs] = useState<CatSuggestion[] | null>(null);
 
   useEffect(() => {
     const i = takeIntent();
@@ -59,6 +65,22 @@ export default function Activity() {
 
   const total = list.reduce((a, t) => a + spendValue(t), 0);
   const income = list.reduce((a, t) => a + (t.kind === "income" ? t.amount : 0), 0);
+
+  const unsorted = list.filter((t) => t.kind === "expense" && (t.category === "other" || (t.category === "transfers" && !t.note)));
+  const askClaude = async () => {
+    if (!ai) return;
+    setSugBusy(true);
+    try {
+      const res = await suggestCategories(ai, d, unsorted);
+      const changed = res.filter((r) => unsorted.find((t) => t.id === r.id)?.category !== r.category);
+      if (!changed.length) toast("Claude לא מצא סיווג טוב יותר — כדאי להוסיף הערה לתנועות האלה");
+      else setSugs(changed);
+    } catch (e) {
+      toast((e as AIError).message);
+    } finally {
+      setSugBusy(false);
+    }
+  };
 
   const toggle = (id: string) =>
     setSel((s) => {
@@ -123,6 +145,11 @@ export default function Activity() {
             הכל
           </button>
         </div>
+        {unsorted.length > 0 && ai && ai.kind !== "none" && (
+          <button className="btn" onClick={askClaude} disabled={sugBusy}>
+            <Sparkles size={17} /> {sugBusy ? "חושב…" : `סווג ${unsorted.length} עם Claude`}
+          </button>
+        )}
         <button className="btn ghost" onClick={exportCsv} title="ייצוא ל-CSV">
           <Download size={18} /> CSV
         </button>
@@ -224,6 +251,54 @@ export default function Activity() {
             setEditing(null);
           }}
         />
+      )}
+
+      {sugs && (
+        <Sheet title="הצעות סיווג" onClose={() => setSugs(null)}>
+          <div className="list">
+            {sugs.map((sg) => {
+              const t = allTxns(d).find((x) => x.id === sg.id);
+              if (!t) return null;
+              return (
+                <div key={sg.id} className="li" style={{ cursor: "default", gridTemplateColumns: "minmax(0,1fr) auto" }}>
+                  <div>
+                    <div className="li-title">
+                      {t.merchant} · <Money v={t.amount} />
+                    </div>
+                    <div className="li-sub">
+                      {catLabel(t.category)} ← <b>{catLabel(sg.category)}</b>
+                      {sg.why ? ` · ${sg.why}` : ""}
+                    </div>
+                  </div>
+                  <button className="icon-btn" aria-label="הסר הצעה" onClick={() => setSugs((x) => x!.filter((y) => y.id !== sg.id))}>
+                    <X size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <div className="row" style={{ marginTop: 14 }}>
+            <span className="grow" />
+            <button
+              className="btn primary"
+              onClick={async () => {
+                const all = allTxns(d);
+                const upd = sugs
+                  .map((sg) => {
+                    const t = all.find((x) => x.id === sg.id);
+                    return t ? { ...t, category: sg.category, necessity: sg.necessity ?? CAT[sg.category]?.necessity } : null;
+                  })
+                  .filter(Boolean) as Txn[];
+                await store.upsertTxns(upd, "סיווג עם Claude");
+                await store.learn(upd.map((t) => ({ merchant: t.merchant, category: t.category, necessity: t.necessity })));
+                setSugs(null);
+                toast(`${upd.length} תנועות סווגו`, { label: "בטל", run: () => store.undo() });
+              }}
+            >
+              החל {sugs.length} הצעות
+            </button>
+          </div>
+        </Sheet>
       )}
 
       {recat && (

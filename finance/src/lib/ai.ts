@@ -369,6 +369,39 @@ export function draftToTxn(dr: Draft, source: Txn["source"], batchId: string): T
 }
 
 // =====================================================================================
+// 1b. Second opinion on transactions left as "other" / unexplained transfers
+
+export interface CatSuggestion {
+  id: string;
+  category: string;
+  necessity?: Necessity;
+  why?: string;
+}
+
+export async function suggestCategories(ai: AI, d: AppData, txns: Txn[]): Promise<CatSuggestion[]> {
+  const cats = EXPENSE_CATS_FOR_PROMPT();
+  const list = txns.slice(0, 120).map((t) => ({ id: t.id, date: t.date, merchant: t.merchant, raw: t.raw, amount: t.amount, note: t.note }));
+  const raw = await ai.json<{ items?: CatSuggestion[] }>(
+    `Categorise these Israeli card/bank transactions for a personal finance app. Many are merchant names in Hebrew or transliterated; use your knowledge of Israeli businesses and chains. If a transaction is truly unknowable (a bare Bit/PayBox transfer with no note), keep "transfers" or "other".
+Categories (id = label — what goes there):
+${cats}
+The user's own past rules (merchant → category): 
+${rulesForPrompt(d, 80)}
+Transactions:
+${JSON.stringify(list)}
+Reply with only JSON: {"items":[{"id":"","category":"","necessity":"need|want","why":"up to 6 Hebrew words"}]}`,
+    { tier: "default", cache: false },
+  );
+  const ids = new Set(list.map((x) => x.id));
+  return (raw.items ?? []).filter((x) => x && ids.has(x.id) && CAT[x.category]?.kind === "expense");
+}
+
+const EXPENSE_CATS_FOR_PROMPT = () =>
+  CATEGORIES.filter((c) => c.kind === "expense")
+    .map((c) => `${c.id} = ${c.label} — ${c.hint}`)
+    .join("\n");
+
+// =====================================================================================
 // 2. Fixed expenses from a description
 // =====================================================================================
 

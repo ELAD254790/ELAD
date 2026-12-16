@@ -7,6 +7,7 @@ import { catLabel, normalizeMerchant } from "../lib/categories";
 import { Bars, Heatmap, MonthColumns, Ring, Spark } from "../charts/charts";
 import { CatIcon, Seg } from "../components/ui";
 import { MonthNav } from "../components/MonthNav";
+import { IncomeSection } from "../components/IncomeSection";
 
 export default function Insights() {
   const d = useData();
@@ -25,7 +26,7 @@ export default function Insights() {
     for (const x of sums) Object.keys(x.s.byCategory).forEach((c) => cats.add(c));
     return [...cats]
       .map((c) => {
-        const vals = sums.map((x) => Math.max(0, x.s.byCategory[c] ?? 0));
+        const vals = sums.filter((x) => x.s.count > 0).map((x) => Math.max(0, x.s.byCategory[c] ?? 0));
         const active = withData.length || 1;
         const avg = vals.reduce((a, v) => a + v, 0) / active;
         return { c, vals, avg, now: s.byCategory[c] ?? 0, total: vals.reduce((a, v) => a + v, 0) };
@@ -175,6 +176,8 @@ export default function Insights() {
           </div>
         </section>
       </div>
+
+      <IncomeSection d={d} months={months} />
 
       <section className="section">
         <div className="section-head">

@@ -361,7 +361,33 @@ function Report() {
         </div>
       )}
       <Commitments />
-      <p className="small muted section">
+      <div className="row wrap section">
+        <button
+          className="btn"
+          onClick={async () => {
+            const text = [
+              `${monthName(month)} — ${r.grade} (${r.score}/100)`,
+              r.headline,
+              r.verdict,
+              "",
+              "מה לעשות:",
+              ...r.cuts.map((c) => `• ${VERDICT[c.verdict] ?? c.verdict}: ${c.what} — ${c.why}${c.monthlySaving ? ` (+${ils(c.monthlySaving)} בחודש)` : ""}`),
+              "",
+              "הצעדים לחודש הבא:",
+              ...r.actions.map((a) => `• ${a.title}: ${a.detail}`),
+            ].join("\n");
+            try {
+              await navigator.clipboard.writeText(text);
+              toast("הדוח הועתק");
+            } catch {
+              toast("ההעתקה נחסמה בתצוגה הזו");
+            }
+          }}
+        >
+          העתקת הדוח כטקסט
+        </button>
+      </div>
+      <p className="small muted" style={{ marginTop: 10 }}>
         הופק {new Date(r.createdAt).toLocaleDateString("he-IL")} · טון: {TONE_INFO[r.tone]?.name}. היועץ הוא כלי עזר ולא ייעוץ פיננסי מורשה.
       </p>
     </>
