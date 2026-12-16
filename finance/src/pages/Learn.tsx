@@ -1,12 +1,20 @@
+import { useMemo } from "react";
+import { Check, X } from "lucide-react";
 import { PRINCIPLES, ISRAEL_FACTS } from "../lib/knowledge";
+import { useData } from "../lib/store";
+import { standings } from "../lib/standing";
 
 export default function Learn() {
+  const d = useData();
+  const st = useMemo(() => standings(d), [d]);
+  const judged = Object.values(st).filter((x) => x.ok !== null);
+  const ok = judged.filter((x) => x.ok).length;
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>העקרונות שהיועץ שופט לפיהם</h1>
-          <p>לא חוקים לקמצנים — כללים שמבדילים בין מי שהכסף עובד בשבילו לבין מי שעובד בשביל הכסף.</p>
+          <p>לא חוקים לקמצנים — כללים שמבדילים בין מי שהכסף עובד בשבילו לבין מי שעובד בשביל הכסף.{judged.length ? ` אצלך: ${ok} מתוך ${judged.length} מתקיימים.` : ""}</p>
         </div>
       </div>
       <div className="panel" style={{ marginBottom: 26 }}>
@@ -37,7 +45,14 @@ export default function Learn() {
                   {p.israel}
                 </p>
               )}
-              {p.check && <p className="small muted">מה האפליקציה בודקת: {p.check}</p>}
+              {st[p.id] ? (
+                <p className={`standing ${st[p.id].ok === true ? "ok" : st[p.id].ok === false ? "no" : ""}`}>
+                  {st[p.id].ok === true ? <Check size={15} strokeWidth={2.5} /> : st[p.id].ok === false ? <X size={15} strokeWidth={2.5} /> : null}
+                  <span>אצלך: {st[p.id].text}</span>
+                </p>
+              ) : (
+                p.check && <p className="small muted">מה האפליקציה בודקת: {p.check}</p>
+              )}
             </div>
           </article>
         ))}

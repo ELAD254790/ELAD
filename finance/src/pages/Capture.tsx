@@ -163,11 +163,16 @@ export default function Capture() {
           setFound(done + cur);
         },
       });
+      if (!r.drafts.length && !r.payslip && !r.balances.length) {
+        // nothing to review: back to the files and words, so one more line of explanation can fix it
+        setError(`לא מצאתי תנועות${r.summary ? ` (${r.summary})` : ""}. נסה צילום חד יותר, או כתוב בשורה מה הוצאת.`);
+        setPhase("compose");
+        return;
+      }
       setResult(r);
       setDrafts(r.drafts);
       setView("all");
       setPhase("review");
-      if (!r.drafts.length && !r.payslip && !r.balances.length) setError("לא מצאתי תנועות. נסה צילום חד יותר או הסבר בטקסט.");
     } catch (e) {
       const err = e as AIError;
       if (err.code === "cancelled") setPhase("compose");

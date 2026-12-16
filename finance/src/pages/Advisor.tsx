@@ -167,12 +167,25 @@ function Report() {
     );
   }
 
+  const history = Object.values(d.reports)
+    .sort((a, b) => (a.month < b.month ? -1 : 1))
+    .slice(-8);
   const good = r.cuts.filter((c) => c.verdict === "protect" || c.verdict === "keep");
   const bad = r.cuts.filter((c) => c.verdict !== "protect" && c.verdict !== "keep");
   return (
     <>
       {controls}
       {err && <div className="banner" style={{ marginTop: 12 }}>{err}</div>}
+      {history.length > 1 && (
+        <div className="row wrap" style={{ marginTop: 14, gap: 6 }}>
+          <span className="small muted">ציונים:</span>
+          {history.map((h) => (
+            <button key={h.month} className={`chip ${h.month === month ? "solid" : ""}`} onClick={() => setMonth(h.month)}>
+              {monthName(h.month, false)} <b className="num">{h.grade}</b>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="verdict" style={{ marginTop: 18 }}>
         <Ring value={r.score} label={r.grade} sub={`${r.score}/100`} dark size={140} />
         <div>
