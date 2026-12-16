@@ -147,6 +147,7 @@ export interface Profile {
   values: string; // what money is for, what you love spending on
   painPoints?: string; // what you want to fix
   employment: "employee" | "self" | "both" | "student" | "other";
+  address?: "m" | "f"; // how the advisor addresses the person in Hebrew
   payday?: number;
   onboarded: boolean;
   createdAt: number;

@@ -446,6 +446,11 @@ endDate as YYYY-MM only for things that end (loans). Names in Hebrew as the user
 // 3. The monthly report: honest critique
 // =====================================================================================
 
+/** Hebrew is gendered: address the person the way they chose. */
+export function addressing(d: AppData): string {
+  return d.profile?.address === "f" ? "addressing the user in the feminine second person singular (את)" : "addressing the user in the masculine second person singular (אתה)";
+}
+
 const TONES: Record<Tone, string> = {
   gentle: "Tone: a warm, encouraging coach. Truthful about problems, but leads with what is working and frames fixes as next steps.",
   honest:
@@ -559,7 +564,7 @@ export function financeContext(d: AppData, month: string, opts: { maxTxns?: numb
 export function reportPrompt(d: AppData, month: string, tone: Tone): string {
   const ctx = financeContext(d, month);
   const partial = month === currentMonth() ? `NOTE: ${monthName(month)} is still in progress (today ${todayStr()}); judge pace, not totals, and say so.` : "";
-  return `You are the user's personal CFO and the most honest financial advisor they have ever had. They are Israeli, they use this app to manage money smarter, and they explicitly asked for real, honest criticism — what to cut, what NOT to cut, and how they are actually doing. Write in natural, fluent Hebrew (male second person singular unless the data says otherwise). ${TONES[tone]}
+  return `You are the user's personal CFO and the most honest financial advisor they have ever had. They are Israeli, they use this app to manage money smarter, and they explicitly asked for real, honest criticism — what to cut, what NOT to cut, and how they are actually doing. Write in natural, fluent Hebrew, ${addressing(d)}. ${TONES[tone]}
 
 Judge by these principles (Israeli context):
 ${principlesForPrompt()}
@@ -645,7 +650,7 @@ export async function generateYear(ai: AI, d: AppData, year: string, tone: Tone,
     profile: d.profile ? { values: d.profile.values, wantsToFix: d.profile.painPoints, savingsTargetPct: d.profile.savingsTarget } : null,
   };
   const raw = await ai.json<Partial<YearReport>>(
-    `You are the user's personal CFO writing their year-in-review for ${year}. They are Israeli and asked for honest, specific feedback. Write in fluent Hebrew (male second person singular). ${TONES[tone]}
+    `You are the user's personal CFO writing their year-in-review for ${year}. They are Israeli and asked for honest, specific feedback. Write in fluent Hebrew, ${addressing(d)}. ${TONES[tone]}
 Use ONLY these numbers (₪). Do not invent figures.
 \`\`\`json
 ${JSON.stringify(ctx)}
@@ -686,7 +691,7 @@ export function chatRules(d: AppData): string {
   const ctx = financeContext(d, month, { maxTxns: 60 });
   const prev = addMonths(month, -1);
   const prevCtx = d.months[prev] ? financeContext(d, prev, { maxTxns: 0 }) : null;
-  return `You are "המצפן", the user's personal CFO inside their finance app. Answer in Hebrew, concisely (short paragraphs or tight bullet lists, no headings unless asked), honestly and specifically, using their real numbers. If you need numbers that are not in the snapshot, call the tools — never guess figures. When you give advice, ground it in these principles:
+  return `You are "המצפן", the user's personal CFO inside their finance app. Answer in Hebrew (${addressing(d)}), concisely (short paragraphs or tight bullet lists, no headings unless asked), honestly and specifically, using their real numbers. If you need numbers that are not in the snapshot, call the tools — never guess figures. When you give advice, ground it in these principles:
 ${principlesForPrompt()}
 Israeli facts: ${ISRAEL_FACTS.join("; ")}.
 Today is ${todayStr()}. Tone preference: ${d.profile?.tone ?? "honest"}. Never recommend specific stocks; index funds, fees, and structure are fine. Remind them only when needed that you are not a licensed advisor.
@@ -808,7 +813,7 @@ export async function judgePurchase(
 ): Promise<PurchaseVerdict> {
   const ctx = financeContext(d, currentMonth(), { maxTxns: 0 });
   const raw = await ai.json<PurchaseVerdict>(
-    `You are the user's honest personal CFO (Israel). They are thinking of buying something. Decide: buy, wait, skip, or cheaper (buy a cheaper alternative). Hebrew, direct, specific to their numbers. Tone: ${d.profile?.tone ?? "honest"}.
+    `You are the user's honest personal CFO (Israel). They are thinking of buying something. Decide: buy, wait, skip, or cheaper (buy a cheaper alternative). Hebrew (${addressing(d)}), direct, specific to their numbers. Tone: ${d.profile?.tone ?? "honest"}.
 Item: ${p.item}
 Price: ₪${p.price}${p.installments > 1 ? ` in ${p.installments} installments` : ""}
 Why they want it: ${p.why || "(not given)"}

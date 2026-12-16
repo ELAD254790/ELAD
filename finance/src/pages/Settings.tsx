@@ -70,6 +70,16 @@ export default function Settings() {
           <Field label="מה אתה רוצה לשנות">
             <textarea id="st-pain" className="textarea" value={p.painPoints ?? ""} onChange={(e) => up({ painPoints: e.target.value })} />
           </Field>
+          <Field label="פנייה">
+            <Seg
+              value={p.address ?? "m"}
+              onChange={(v) => up({ address: v })}
+              options={[
+                { v: "m", l: "בלשון זכר" },
+                { v: "f", l: "בלשון נקבה" },
+              ]}
+            />
+          </Field>
           <Field label="טון היועץ">
             <Seg<Tone> value={p.tone} onChange={(t) => up({ tone: t })} options={(Object.keys(TONE_INFO) as Tone[]).map((t) => ({ v: t, l: TONE_INFO[t].name }))} />
           </Field>

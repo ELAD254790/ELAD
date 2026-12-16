@@ -81,6 +81,16 @@ export default function Welcome() {
                 <NumInput id="w-hours" value={p.hoursPerMonth} onChange={(v) => up({ hoursPerMonth: v })} placeholder="182" />
               </Field>
             </div>
+            <Field label="איך היועץ יפנה אליך?">
+              <Seg
+                value={p.address ?? "m"}
+                onChange={(v) => up({ address: v })}
+                options={[
+                  { v: "m", l: "בלשון זכר" },
+                  { v: "f", l: "בלשון נקבה" },
+                ]}
+              />
+            </Field>
             <Field label="תעסוקה">
               <Seg
                 value={p.employment}
