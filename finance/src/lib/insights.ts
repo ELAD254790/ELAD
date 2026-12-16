@@ -96,6 +96,20 @@ export function buildInsights(d: AppData, month: string): Insight[] {
     }
   }
 
+  const unsorted = (d.months[month]?.txns ?? []).filter((t) => t.kind === "expense" && (t.category === "other" || (t.category === "transfers" && !t.note)));
+  if (unsorted.length >= 3) {
+    const sumU = unsorted.reduce((a, t) => a + t.amount, 0);
+    out.push({
+      id: "unsorted",
+      tone: "info",
+      icon: "spark",
+      title: `${unsorted.length} תנועות בלי הסבר (${ils(sumU)})`,
+      body: "העברות ביט ו'אחר' מסתירות לאן הכסף הולך. דקה של סיווג — והניתוח והדוח נהיים מדויקים.",
+      actions: [{ kind: "go", to: "activity", label: "לסווג" }],
+      weight: 58,
+    });
+  }
+
   for (const a of anomalies(d, month).slice(0, 2)) {
     out.push({
       id: `anom-${a.category}`,

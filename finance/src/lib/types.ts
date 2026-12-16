@@ -31,6 +31,7 @@ export interface Txn {
   batchId?: string;
   confidence?: number;
   worth?: Worth; // "was it worth it?" — drives value-based critique
+  share?: number; // the person's own part of a shared expense (0..1); missing = all of it
   createdAt: number;
 }
 

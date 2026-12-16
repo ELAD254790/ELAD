@@ -25,8 +25,9 @@ export function monthsWithData(d: AppData): string[] {
 
 /** Signed spend contribution: expenses add, refunds subtract. */
 export function spendValue(t: Txn): number {
-  if (t.kind === "expense") return t.amount;
-  if (t.kind === "refund") return -t.amount;
+  const mine = t.share !== undefined && t.share >= 0 && t.share <= 1 ? t.share : 1;
+  if (t.kind === "expense") return t.amount * mine;
+  if (t.kind === "refund") return -t.amount * mine;
   return 0;
 }
 
@@ -402,7 +403,7 @@ export function leaks(d: AppData, month: string): Leak[] {
   const out: Leak[] = [];
   for (const [category, list] of by) {
     if (list.length < 4) continue;
-    const total = sum(list, (t) => t.amount);
+    const total = sum(list, spendValue);
     if (total < 150) continue;
     const yearly = total * 12;
     out.push({ category, count: list.length, total, avg: total / list.length, yearly, in10y: futureValue(0, total, 0.05, 10) });
@@ -467,7 +468,7 @@ export function weekdaySpend(txns: Txn[]): number[] {
   for (const t of txns) {
     if (t.kind !== "expense") continue;
     if (t.fixedId) continue;
-    out[parseDate(t.date).getDay()] += t.amount;
+    out[parseDate(t.date).getDay()] += spendValue(t);
   }
   return out;
 }

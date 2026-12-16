@@ -11,6 +11,7 @@ import { CatIcon, Delta, Money, toast } from "../components/ui";
 import { MonthNav } from "../components/MonthNav";
 import { TxnRow } from "../components/TxnRow";
 import { WorthQuick } from "../components/WorthQuick";
+import { MonthClose } from "../components/MonthClose";
 import type { Route } from "../lib/services";
 
 function cumulative(daily: number[], upto?: number) {
@@ -103,6 +104,8 @@ export default function Home() {
         </div>
         <MonthNav />
       </div>
+
+      {isCurrent && <MonthClose d={d} />}
 
       <div className="hero">
         <div className="hero-figure">

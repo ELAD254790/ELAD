@@ -17,7 +17,7 @@ export const KIND_LABEL: Record<TxnKind, string> = {
 export const NEC_LABEL: Record<Necessity, string> = { need: "צורך", want: "רצון", save: "חיסכון" };
 export const WORTH_LABEL: Record<Worth, string> = { worth: "היה שווה", meh: "ככה ככה", regret: "חבל על הכסף" };
 
-type Editable = Pick<Txn, "date" | "amount" | "kind" | "merchant" | "category" | "necessity" | "note" | "installment" | "worth" | "fixedId" | "payment">;
+type Editable = Pick<Txn, "date" | "amount" | "kind" | "merchant" | "category" | "necessity" | "note" | "installment" | "worth" | "fixedId" | "payment" | "share">;
 
 export function TxnEditor<T extends Editable>({
   value,
@@ -105,6 +105,20 @@ export function TxnEditor<T extends Editable>({
               </div>
             </Field>
           </div>
+        )}
+        {v.kind === "expense" && (
+          <Field label={`החלק שלי${v.share !== undefined && v.share < 1 ? ` · ₪${Math.round(v.amount * v.share)}` : ""}`}>
+            <Seg<string>
+              value={v.share === undefined ? "1" : String(v.share)}
+              onChange={(x) => up({ share: x === "1" ? undefined : Number(x) })}
+              options={[
+                { v: "1", l: "הכל שלי" },
+                { v: "0.5", l: "חצי" },
+                { v: "0.33", l: "שליש" },
+                { v: "0.25", l: "רבע" },
+              ]}
+            />
+          </Field>
         )}
         {v.kind === "expense" && (
           <Field label="היה שווה את זה?">

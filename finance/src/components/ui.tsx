@@ -237,7 +237,7 @@ export function Brand({ size = 30 }: { size?: number }) {
   return (
     <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden>
       <rect width="32" height="32" rx="6" fill="currentColor" />
-      <path d="M16 5 L19.2 16 L16 27 L12.8 16 Z" fill="var(--bg)" />
+      <path d="M16 5 L19.2 16 L16 27 L12.8 16 Z" fill="var(--brand-needle, var(--bg))" />
       <path d="M16 5 L19.2 16 L12.8 16 Z" fill="#ffe600" />
       <circle cx="16" cy="16" r="1.8" fill="currentColor" />
     </svg>

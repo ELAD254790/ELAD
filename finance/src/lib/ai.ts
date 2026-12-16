@@ -72,6 +72,7 @@ interface RawTxn {
   confidence?: number;
   fixed_id?: string | null;
   question?: string | null;
+  share?: number | null;
 }
 
 interface RawExtract {
@@ -98,12 +99,25 @@ function fixedForPrompt(fixed: FixedExpense[]): string {
   return act.map((f) => `${f.id} | ${f.name}${f.provider ? ` (${f.provider})` : ""} | ₪${f.amount} | ${f.category}`).join("\n");
 }
 
-export function extractPrompt(d: AppData, note: string, imageCount: number): string {
+export function extractPrompt(d: AppData, note: string, imageCount: number, docText?: string): string {
   const today = todayStr();
   const cats = CATEGORIES.map((c) => `${c.id} = ${c.label} [${c.kind}] — ${c.hint}`).join("\n");
-  return `You are the data-entry engine of a personal finance app for an Israeli user. ${
-    imageCount ? `You are given ${imageCount} screenshot(s) from bank / credit-card / payment apps, receipts or payslips (most likely in Hebrew).` : "You are given free text the user typed or dictated."
-  } Extract every money movement with complete accuracy. The user will review your output, so precision matters more than speed.
+  const what = imageCount
+    ? `You are given ${imageCount} image(s): screenshots from bank / credit-card / payment apps, pages of a statement, receipts or payslips (most likely in Hebrew).`
+    : docText
+      ? "You are given the contents of a statement file the user exported from their bank or credit-card website."
+      : "You are given free text the user typed or dictated.";
+  const fileBlock = docText
+    ? `
+STATEMENT FILE CONTENTS (${imageCount ? "text machine-extracted from the same PDF pages — Hebrew word order inside a line may be scrambled, so trust the images for which number belongs to which row and this text for exact digits" : "exported spreadsheet as CSV — every data row is one transaction; header rows name the columns"}):
+\`\`\`
+${docText}
+\`\`\`
+- Spreadsheets: typical columns are תאריך עסקה, שם בית העסק, סכום עסקה, סכום חיוב, סוג עסקה, פירוט נוסף. Use the charge column (סכום חיוב / סכום לחיוב) as amount when both exist; "תשלום X מתוך Y" in any column means an installment. Bank sheets have separate חובה/זכות columns or one signed amount. Skip header, total (סה"כ) and balance rows.
+`
+    : "";
+  return `You are the data-entry engine of a personal finance app for an Israeli user. ${what} Extract every money movement with complete accuracy. The user will review your output, so precision matters more than speed.
+${fileBlock}
 
 TODAY: ${today}
 
@@ -138,12 +152,13 @@ READING RULES
 - merchant: a clean, short, human name in the original language (e.g. "שופרסל דיל", "Wolt", "Netflix"). raw: the text exactly as printed.
 - necessity: need (essential: rent, groceries, bills, health, commuting), want (choice), save (investment).
 - note: a short Hebrew note only when the explanation or the screenshot adds meaning (e.g. "מתנה לאמא", "חצי החזר לחבר").
+- share: when the explanation says an expense was shared and only part was really the user's (e.g. "חצי שלי", "חילקנו ב-3", "שילמתי על כולם והם יחזירו לי"), set share to the user's fraction (0.5, 0.33…); otherwise null. If friends already paid the user back, record that payback as a refund instead.
 - confidence 0..1 — lower it for anything cut off, blurry, guessed or ambiguous. If you are unsure about something the user can answer, put a short Hebrew question in question.
 - If an image is a payslip (תלוש שכר), fill payslip with the numbers you can read (monthly ₪) and in payslip.notes add short Hebrew observations a sharp accountant would make (missing tax credit points, no keren hishtalmut, pension below the legal minimum, etc.). Also add one income transaction for the net salary if the pay date is visible.
 - If an image shows account balances (bank, investment, pension, keren hishtalmut), list them in balances.
 
 OUTPUT: only one JSON object, no prose, exactly this shape:
-{"doc_type":"credit_card|bank|payslip|investment|receipt|text|mixed|other","summary":"one Hebrew sentence on what you read","transactions":[{"date":"YYYY-MM-DD","merchant":"","raw":"","amount":0,"kind":"expense","category":"groceries","necessity":"need","installment":null,"original_amount":null,"original_currency":null,"payment":null,"note":null,"confidence":0.95,"fixed_id":null,"question":null}],"payslip":null,"balances":[],"statement_total":null,"warnings":["Hebrew notes about anything unreadable or suspicious"]}`;
+{"doc_type":"credit_card|bank|payslip|investment|receipt|text|mixed|other","summary":"one Hebrew sentence on what you read","transactions":[{"date":"YYYY-MM-DD","merchant":"","raw":"","amount":0,"kind":"expense","category":"groceries","necessity":"need","installment":null,"original_amount":null,"original_currency":null,"payment":null,"note":null,"share":null,"confidence":0.95,"fixed_id":null,"question":null}],"payslip":null,"balances":[],"statement_total":null,"warnings":["Hebrew notes about anything unreadable or suspicious"]}`;
 }
 
 const KINDS: TxnKind[] = ["expense", "income", "refund", "transfer", "investment"];
@@ -216,6 +231,7 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
       originalCurrency: r.original_currency ?? undefined,
       payment: r.payment ?? undefined,
       confidence: typeof r.confidence === "number" ? Math.max(0, Math.min(1, r.confidence)) : 0.8,
+      share: typeof r.share === "number" && r.share > 0 && r.share < 1 ? Math.round(r.share * 100) / 100 : undefined,
       question: r.question ?? null,
       fixedMatch,
       fixedId: fixedMatch ?? undefined,
@@ -263,20 +279,54 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
   };
 }
 
-export async function extract(ai: AI, d: AppData, images: Blob[], note: string, opts: AskOptions = {}): Promise<ExtractResult> {
-  const batchKey = uid("b");
-  const max = Math.max(1, ai.maxImages || 1);
-  if (images.length <= max) {
-    const raw = await ai.json<RawExtract>(extractPrompt(d, note, images.length), { ...opts, images, tier: opts.tier ?? "complex" });
-    return toDrafts(raw, d, batchKey);
+export interface ExtractJob {
+  images: Blob[];
+  text?: string;
+}
+
+/** Plan the calls: images in groups the platform accepts, long files in slices, PDF text kept with its pages. */
+export function planJobs(sources: { images: Blob[]; text?: string; kind: string }[], maxImages: number, chunk: (t: string) => string[]): ExtractJob[] {
+  const max = Math.max(1, maxImages || 1);
+  const jobs: ExtractJob[] = [];
+  const loose: Blob[] = [];
+  for (const src of sources) {
+    if (src.kind === "image") loose.push(...src.images);
+    else if (src.kind === "pdf") {
+      const pages = src.text ? src.text.split(/(?=--- עמוד \d+ ---)/) : [];
+      for (let i = 0; i < src.images.length; i += max) {
+        const txt = pages.filter((p) => {
+          const m = p.match(/--- עמוד (\d+) ---/);
+          const n = m ? Number(m[1]) : 0;
+          return n > i && n <= i + max;
+        });
+        jobs.push({ images: src.images.slice(i, i + max), text: txt.join("\n") || undefined });
+      }
+    } else if (src.text) for (const t of chunk(src.text)) jobs.push({ images: [], text: t });
   }
-  // more screenshots than one call takes: read them in groups and merge
+  for (let i = 0; i < loose.length; i += max) jobs.unshift({ images: loose.slice(i, i + max) });
+  return jobs.length ? jobs : [{ images: [] }];
+}
+
+export async function extract(
+  ai: AI,
+  d: AppData,
+  jobs: ExtractJob[],
+  note: string,
+  opts: AskOptions & { onJob?: (i: number, n: number) => void } = {},
+): Promise<ExtractResult> {
+  const batchKey = uid("b");
+  const { onJob, ...askOpts } = opts;
   const results: ExtractResult[] = [];
-  for (let i = 0; i < images.length; i += max) {
-    const chunk = images.slice(i, i + max);
-    const raw = await ai.json<RawExtract>(extractPrompt(d, note, chunk.length), { ...opts, images: chunk, tier: opts.tier ?? "complex" });
+  for (const [i, job] of jobs.entries()) {
+    onJob?.(i + 1, jobs.length);
+    const raw = await ai.json<RawExtract>(extractPrompt(d, note, job.images.length, job.text), {
+      ...askOpts,
+      ...(job.images.length ? { images: job.images } : {}),
+      tier: askOpts.tier ?? "complex",
+    });
     results.push(toDrafts(raw, d, `${batchKey}${i}`));
   }
+  if (results.length === 1) return results[0];
   const drafts: Draft[] = [];
   for (const r of results) {
     for (const dr of r.drafts) {
@@ -295,7 +345,7 @@ export async function extract(ai: AI, d: AppData, images: Blob[], note: string, 
     payslip: results.find((r) => r.payslip)?.payslip ?? null,
     balances: results.flatMap((r) => r.balances),
     statementTotal: null,
-    warnings: results.flatMap((r) => r.warnings),
+    warnings: [...new Set(results.flatMap((r) => r.warnings))],
   };
 }
 
@@ -424,6 +474,7 @@ export function financeContext(d: AppData, month: string, opts: { maxTxns?: numb
       if (t.note) parts.push(`note:${t.note}`);
       if (t.installment) parts.push(`installment ${t.installment.index}/${t.installment.total}`);
       if (t.worth) parts.push(`user-rated:${t.worth}`);
+      if (t.share !== undefined && t.share < 1) parts.push(`user's share ${Math.round(t.share * 100)}%`);
       if (t.fixedId) parts.push("fixed");
       return parts.filter((x) => x !== "").join(" | ");
     }),

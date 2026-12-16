@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Plus, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Plus, Pencil, RefreshCw, Trash2, Landmark, PiggyBank, Coins, ChartLine, Umbrella, GraduationCap, Wallet, Bitcoin, Building2, HandCoins, House, Banknote, Gem, type LucideIcon } from "lucide-react";
 import { store, useData } from "../lib/store";
 import { baseline, feeDrag, isLiability, netWorth, netWorthHistory, projectionSeries, yearsToFreedom } from "../lib/analytics";
 import { currentMonth, ils, ilsShort, monthShort, todayStr, uid } from "../lib/format";
@@ -24,6 +24,28 @@ export const ACCOUNT_TYPES: Record<AccountType, { label: string; liquid: boolean
   other_debt: { label: "חוב אחר", liquid: false, group: "debt" },
 };
 
+const ACCOUNT_ICONS: Record<AccountType, LucideIcon> = {
+  checking: Landmark,
+  savings: PiggyBank,
+  money_market: Coins,
+  cash: Banknote,
+  brokerage: ChartLine,
+  crypto: Bitcoin,
+  pension: Umbrella,
+  hishtalmut: GraduationCap,
+  gemel: Wallet,
+  real_estate: Building2,
+  other_asset: Gem,
+  loan: HandCoins,
+  mortgage: House,
+  other_debt: HandCoins,
+};
+
+function AccountIcon({ type }: { type: AccountType }) {
+  const I = ACCOUNT_ICONS[type] ?? Wallet;
+  return <I size={18} strokeWidth={1.75} aria-hidden />;
+}
+
 const GROUPS: { id: string; label: string }[] = [
   { id: "liquid", label: "כסף נזיל" },
   { id: "invest", label: "השקעות" },
@@ -35,7 +57,11 @@ const GROUPS: { id: string; label: string }[] = [
 export default function Wealth() {
   const d = useData();
   const nw = netWorth(d.accounts);
-  const hist = useMemo(() => netWorthHistory(d.accounts, 12), [d.accounts]);
+  const hist = useMemo(() => {
+    const h = netWorthHistory(d.accounts, 24);
+    const first = h.findIndex((x) => Number.isFinite(x.net));
+    return first < 0 ? h.slice(-2) : h.slice(Math.min(first, h.length - 2));
+  }, [d.accounts]);
   const base = baseline(d, currentMonth(), 3);
   const [edit, setEdit] = useState<Account | null>(null);
   const [upd, setUpd] = useState<{ a: Account; v?: number } | null>(null);
@@ -141,7 +167,9 @@ export default function Wealth() {
                 <div className="list">
                   {list.map((a) => (
                     <div key={a.id} className="li" style={{ cursor: "default" }}>
-                      <span className="li-icon small">{ACCOUNT_TYPES[a.type]?.label.slice(0, 2)}</span>
+                      <span className="li-icon">
+                        <AccountIcon type={a.type} />
+                      </span>
                       <div>
                         <div className="li-title">{a.name}</div>
                         <div className="li-sub">

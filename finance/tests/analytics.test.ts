@@ -96,6 +96,14 @@ describe("summarize", () => {
   });
 });
 
+describe("shared expenses", () => {
+  it("counts only the person's share", () => {
+    const s = summarize([tx({ amount: 300, category: "dining", share: 0.5 }), tx({ amount: 100, category: "dining" })], "2026-11");
+    expect(s.spend).toBe(250);
+    expect(s.byCategory.dining).toBe(250);
+  });
+});
+
 describe("fixed expenses and safe to spend", () => {
   const rent: FixedExpense = { id: "f1", name: "שכירות", amount: 4000, category: "housing", kind: "rent", frequency: "monthly", essential: true, active: true };
   const phone: FixedExpense = { id: "f2", name: "פרטנר", amount: 50, category: "telecom", kind: "bill", frequency: "monthly", essential: true, active: true };

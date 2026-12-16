@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Search, Trash2, Tags, X } from "lucide-react";
 import { store, useData } from "../lib/store";
 import { takeIntent, useMonth } from "../lib/services";
-import { allTxns } from "../lib/analytics";
+import { allTxns, spendValue } from "../lib/analytics";
 import { CATEGORIES, catLabel, CAT, normalizeMerchant } from "../lib/categories";
 import { dayLabel, ils, monthName, monthOf } from "../lib/format";
 import { saveFile } from "../lib/platform";
@@ -57,7 +57,7 @@ export default function Activity() {
     return [...g.entries()];
   }, [list]);
 
-  const total = list.reduce((a, t) => a + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
+  const total = list.reduce((a, t) => a + spendValue(t), 0);
   const income = list.reduce((a, t) => a + (t.kind === "income" ? t.amount : 0), 0);
 
   const toggle = (id: string) =>
@@ -183,7 +183,7 @@ export default function Activity() {
       ) : (
         <div className="list">
           {groups.map(([date, ts]) => {
-            const dayTotal = ts.reduce((a, t) => a + (t.kind === "expense" ? t.amount : t.kind === "refund" ? -t.amount : 0), 0);
+            const dayTotal = ts.reduce((a, t) => a + spendValue(t), 0);
             return (
               <div key={date}>
                 <div className="day-head">

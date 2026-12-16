@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers } from "lucide-react";
+import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers, FileText, Sheet as SheetIcon } from "lucide-react";
+import { ACCEPT, chunkText, fileKind, preparePdf, prepareSheet, type PreparedFile } from "../lib/files";
 import { store, useData } from "../lib/store";
 import { useAI, useDictation, takeIntent } from "../lib/services";
-import { extract, draftToTxn, type ExtractResult } from "../lib/ai";
+import { extract, draftToTxn, planJobs, type ExtractResult } from "../lib/ai";
 import { AIError, aiMessage, hotRestore, hotSnapshot } from "../lib/platform";
 import type { Draft, Payslip, Txn } from "../lib/types";
 import { catLabel, catsForKind, CAT } from "../lib/categories";
@@ -36,6 +37,7 @@ export default function Capture() {
   const [over, setOver] = useState(false);
   const [step, setStep] = useState(0);
   const [found, setFound] = useState(0);
+  const [job, setJob] = useState("");
   const [result, setResult] = useState<ExtractResult | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -44,8 +46,8 @@ export default function Capture() {
   const [manual, setManual] = useState(false);
   const ctl = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
-  useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
+  const urls = useMemo(() => files.map((f) => (fileKind(f) === "image" ? URL.createObjectURL(f) : "")), [files]);
+  useEffect(() => () => urls.forEach((u) => u && URL.revokeObjectURL(u)), [urls]);
 
   // restore work in progress after a page refresh by a new version
   useEffect(() => {
@@ -85,12 +87,13 @@ export default function Capture() {
   }, [dict]);
 
   const addFiles = useCallback((list: FileList | File[]) => {
-    const imgs = [...list].filter((f) => f.type.startsWith("image/"));
-    if (!imgs.length) {
-      toast("אפשר להעלות רק תמונות (צילומי מסך)");
+    const ok = [...list].filter((f) => fileKind(f));
+    if (!ok.length) {
+      toast("אפשר להעלות צילומי מסך, PDF או קובצי Excel/CSV");
       return;
     }
-    setFiles((cur) => [...cur, ...imgs].slice(0, 30));
+    if (ok.length < [...list].length) toast("חלק מהקבצים לא נתמכים ודולגו");
+    setFiles((cur) => [...cur, ...ok].slice(0, 30));
   }, []);
 
   useEffect(() => {
@@ -129,13 +132,35 @@ export default function Capture() {
     setPhase("reading");
     setStep(0);
     setFound(0);
+    setJob("");
     const timer = setInterval(() => setStep((s) => Math.min(STEPS.length - 1, s + 1)), files.length ? 6000 : 2500);
     ctl.current = new AbortController();
     try {
-      const r = await extract(ai, d, files, note, {
+      const prepared: PreparedFile[] = [];
+      for (const f of files) {
+        const k = fileKind(f);
+        if (k === "pdf") prepared.push(await preparePdf(f, 12, (p) => setJob(`${f.name}: ${p}`)));
+        else if (k === "sheet") {
+          setJob(`קורא את ${f.name}`);
+          prepared.push(await prepareSheet(f));
+        } else prepared.push({ name: f.name, kind: "image", images: [f] });
+      }
+      const jobs = planJobs(prepared, ai.images ? ai.maxImages : 0, (t) => chunkText(t));
+      if (!ai.images && jobs.some((j) => j.images.length)) throw new AIError("images_unavailable", aiMessage("images_unavailable"));
+      let done = 0,
+        cur = 0;
+      const r = await extract(ai, d, jobs, note, {
         signal: ctl.current.signal,
         tier: d.settings.accuracy,
-        onText: (t) => setFound((t.match(/"date"\s*:/g) ?? []).length),
+        onJob: (i, n) => {
+          done += cur;
+          cur = 0;
+          if (n > 1) setJob(`חלק ${i} מתוך ${n}`);
+        },
+        onText: (t) => {
+          cur = (t.match(/"date"\s*:/g) ?? []).length;
+          setFound(done + cur);
+        },
       });
       setResult(r);
       setDrafts(r.drafts);
@@ -197,7 +222,7 @@ export default function Capture() {
       <div className="page">
         <div className="reading">
           <div className="scanner" aria-hidden />
-          <h2>Claude קורא{files.length ? ` ${files.length} צילומים` : " את מה שכתבת"}</h2>
+          <h2>Claude קורא{files.length ? ` ${files.length === 1 ? "קובץ אחד" : `${files.length} קבצים`}` : " את מה שכתבת"}</h2>
           <div className="steps" aria-live="polite">
             {STEPS.map((s, i) => (
               <div key={s} className={i < step ? "done" : i === step ? "on" : "muted"}>
@@ -205,6 +230,7 @@ export default function Capture() {
               </div>
             ))}
           </div>
+          {job && <p className="small">{job}</p>}
           <p className="muted">{found > 0 ? `זוהו ${found} תנועות עד עכשיו…` : "קריאה מדויקת לוקחת בדרך כלל 20–60 שניות."}</p>
           <button className="btn" onClick={() => ctl.current?.abort()}>
             עצור
@@ -374,12 +400,12 @@ export default function Capture() {
               }}
             >
               <ScanText size={40} strokeWidth={1.5} />
-              <h2>גרור לכאן צילומי מסך</h2>
-              <p className="muted">או לחץ לבחירה מהגלריה · אפשר גם להדביק (Ctrl+V) · עד 30 בבת אחת</p>
+              <h2>גרור לכאן צילומי מסך או דף חיוב</h2>
+              <p className="muted">צילומים, PDF מהבנק או מחברת האשראי, Excel/CSV שהורדת מהאתר · אפשר גם להדביק (Ctrl+V)</p>
               <input
                 ref={fileInput}
                 type="file"
-                accept="image/*"
+                accept={ACCEPT}
                 multiple
                 hidden
                 onChange={(e) => {
@@ -392,9 +418,16 @@ export default function Capture() {
 
           {files.length > 0 && (
             <div className="thumbs">
-              {files.map((_f, i) => (
+              {files.map((f, i) => (
                 <div className="thumb" key={i}>
-                  <img src={urls[i]} alt={`צילום ${i + 1}`} />
+                  {fileKind(f) === "image" ? (
+                    <img src={urls[i]} alt={`צילום ${i + 1}`} />
+                  ) : (
+                    <div className="file-tile">
+                      {fileKind(f) === "pdf" ? <FileText size={26} /> : <SheetIcon size={26} />}
+                      <span>{f.name}</span>
+                    </div>
+                  )}
                   <button onClick={() => setFiles((x) => x.filter((_, k) => k !== i))} aria-label="הסר">
                     <X size={15} />
                   </button>
@@ -433,7 +466,7 @@ export default function Capture() {
           </div>
 
           <button className="btn primary" style={{ minHeight: 52, fontSize: 16 }} onClick={read} disabled={!ai || ai.kind === "none" || (!files.length && !note.trim())}>
-            <Sparkles size={19} /> {files.length ? `קרא ${files.length} צילומים` : "פענח את הטקסט"}
+            <Sparkles size={19} /> {files.length ? (files.length === 1 ? "קרא את הקובץ" : `קרא ${files.length} קבצים`) : "פענח את הטקסט"}
           </button>
         </div>
 
@@ -529,6 +562,7 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
               </span>
             </span>
           ) : null}
+          {x.share !== undefined && x.share < 1 && <span className="chip">החלק שלי {Math.round(x.share * 100)}%</span>}
           {x.fixedMatch && <span className="chip">קבועה</span>}
           {x.learned && <span className="chip good">לפי חוק שלך</span>}
           {x.duplicateOf && <span className="chip warn">כבר קיים</span>}

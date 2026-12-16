@@ -1,8 +1,8 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BookOpen, ChartColumn, Compass, House, List, Plus, Settings as SettingsIcon, Sparkles, Target, Wallet, Eye, EyeOff, Undo2 } from "lucide-react";
 import { store, useStore } from "./lib/store";
 import { go, useRoute, type Route } from "./lib/services";
-import { Brand, Toasts, toast } from "./components/ui";
+import { Brand, Sheet, Toasts, toast } from "./components/ui";
 import Home from "./pages/Home";
 import Capture from "./pages/Capture";
 import Activity from "./pages/Activity";
@@ -73,6 +73,7 @@ export default function App() {
   const s = useStore();
   const route = useRoute();
   const { data } = s;
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     const off = store.onWriteError((msg) => toast(msg));
@@ -167,14 +168,31 @@ export default function App() {
             <a key={t.r} href="#add" className="tab" aria-label="הוספה" aria-current={route === "add" ? "page" : undefined}>
               <span className="tab-add">{t.icon}</span>
             </a>
+          ) : t.r === "plan" ? (
+            <button key={t.r} className="tab" onClick={() => setMore(true)} aria-current={["plan", "wealth", "learn", "insights", "settings"].includes(route) ? "page" : undefined}>
+              {t.icon}
+              {t.label}
+            </button>
           ) : (
-            <a key={t.r} href={`#${t.r}`} className="tab" aria-current={route === t.r || (t.r === "plan" && ["plan", "wealth", "learn", "insights", "settings"].includes(route)) ? "page" : undefined}>
+            <a key={t.r} href={`#${t.r}`} className="tab" aria-current={route === t.r ? "page" : undefined}>
               {t.icon}
               {t.label}
             </a>
           ),
         )}
       </nav>
+      {more && (
+        <Sheet title="עוד" onClose={() => setMore(false)}>
+          <div className="more-grid">
+            {[...NAV.filter((n) => !["home", "activity", "advisor"].includes(n.r)), ...NAV2].map((n) => (
+              <a key={n.r} href={`#${n.r}`} className="more-tile" onClick={() => setMore(false)} aria-current={route === n.r ? "page" : undefined}>
+                {n.icon}
+                <span>{n.label}</span>
+              </a>
+            ))}
+          </div>
+        </Sheet>
+      )}
       <Toasts />
     </div>
   );

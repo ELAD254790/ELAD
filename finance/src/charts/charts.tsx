@@ -29,7 +29,14 @@ function ticks(max: number, count = 4): number[] {
   return out;
 }
 
-const axisLabel = (v: number) => (v >= 10000 ? `${Math.round(v / 1000)}K` : v >= 1000 ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}K` : String(Math.round(v)));
+const axisLabel = (v: number) => {
+  const a = Math.abs(v);
+  const sign = v < 0 ? "−" : "";
+  if (a >= 1_000_000) return `${sign}${(a / 1_000_000).toFixed(a % 1_000_000 ? 1 : 0)}M`;
+  if (a >= 10000) return `${sign}${Math.round(a / 1000)}K`;
+  if (a >= 1000) return `${sign}${(a / 1000).toFixed(a % 1000 ? 1 : 0)}K`;
+  return `${sign}${Math.round(a)}`;
+};
 
 // ===================================================================== spending pace
 
@@ -309,16 +316,19 @@ export function AreaChart({
               </text>
             ) : null,
           )}
-          {series.map((s) =>
-            s.kind === "main" ? (
+          {series.map((s) => {
+            const fin = s.values.map((v, i) => (Number.isFinite(v) ? i : -1)).filter((i) => i >= 0);
+            const a = fin[0] ?? 0,
+              b = fin[fin.length - 1] ?? 0;
+            return s.kind === "main" ? (
               <g key={s.name}>
-                <path d={`${line(s.values)}L${x(n - 1)},${y(Math.max(min, 0))}L${x(0)},${y(Math.max(min, 0))}Z`} fill="var(--save)" opacity={0.12} />
+                {fin.length > 1 && <path d={`${line(s.values)}L${x(b)},${y(Math.max(min, 0))}L${x(a)},${y(Math.max(min, 0))}Z`} fill="var(--save)" opacity={0.12} />}
                 <path d={line(s.values)} fill="none" stroke="var(--save)" strokeWidth={2.25} strokeLinejoin="round" />
               </g>
             ) : (
               <path key={s.name} d={line(s.values)} fill="none" stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="6 4" />
-            ),
-          )}
+            );
+          })}
           {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + ih} stroke="var(--ink)" opacity={0.35} />}
         </svg>
       )}
