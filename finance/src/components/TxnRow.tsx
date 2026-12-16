@@ -41,6 +41,7 @@ export function TxnRow({ t, onClick, selected, onSelect }: { t: Txn; onClick?: (
           )}
           {t.installment && t.installment.total > 1 && ` · תשלום ${t.installment.index}/${t.installment.total}`}
           {t.share !== undefined && t.share < 1 && ` · החלק שלי ${Math.round(t.share * 100)}%`}
+          {t.tags?.length ? ` · #${t.tags.join(" #")}` : ""}
           {t.note && ` · ${t.note}`}
         </div>
       </div>

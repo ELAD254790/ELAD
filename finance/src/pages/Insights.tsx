@@ -7,7 +7,7 @@ import { catLabel, normalizeMerchant } from "../lib/categories";
 import { Bars, Heatmap, MonthColumns, Ring, Spark } from "../charts/charts";
 import { CatIcon, Seg } from "../components/ui";
 import { MonthNav } from "../components/MonthNav";
-import { IncomeSection } from "../components/IncomeSection";
+import { IncomeSection, TagsSection } from "../components/IncomeSection";
 
 export default function Insights() {
   const d = useData();
@@ -178,6 +178,7 @@ export default function Insights() {
       </div>
 
       <IncomeSection d={d} months={months} />
+      <TagsSection d={d} />
 
       <section className="section">
         <div className="section-head">

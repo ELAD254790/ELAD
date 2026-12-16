@@ -17,7 +17,7 @@ export const KIND_LABEL: Record<TxnKind, string> = {
 export const NEC_LABEL: Record<Necessity, string> = { need: "צורך", want: "רצון", save: "חיסכון" };
 export const WORTH_LABEL: Record<Worth, string> = { worth: "היה שווה", meh: "ככה ככה", regret: "חבל על הכסף" };
 
-type Editable = Pick<Txn, "date" | "amount" | "kind" | "merchant" | "category" | "necessity" | "note" | "installment" | "worth" | "fixedId" | "payment" | "share">;
+type Editable = Pick<Txn, "date" | "amount" | "kind" | "merchant" | "category" | "necessity" | "note" | "installment" | "worth" | "fixedId" | "payment" | "share" | "tags">;
 
 export function TxnEditor<T extends Editable>({
   value,
@@ -37,6 +37,7 @@ export function TxnEditor<T extends Editable>({
   const up = (patch: Partial<Editable>) => setV((x) => ({ ...x, ...patch }));
   const cats = catsForKind(v.kind);
   const hourly = hourlyRate(d);
+  const allTags = [...new Set(Object.values(d.months).flatMap((m) => m.txns.flatMap((t) => t.tags ?? [])))].sort();
   return (
     <Sheet title={title} onClose={onClose}>
       <form
@@ -134,6 +135,23 @@ export function TxnEditor<T extends Editable>({
             />
           </Field>
         )}
+        <Field label="תגית (טיול, אירוע, פרויקט)" hint="למשל: יוון 2026 · חתונה של דנה · שיפוץ. מופרד בפסיק">
+          <input
+            id="te-tags"
+            className="input"
+            list="te-tag-list"
+            value={(v.tags ?? []).join(", ")}
+            onChange={(e) => {
+              const tags = e.target.value.split(",").map((x) => x.trim()).filter(Boolean);
+              up({ tags: tags.length ? tags : undefined });
+            }}
+          />
+          <datalist id="te-tag-list">
+            {allTags.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+        </Field>
         <Field label="הערה">
           <textarea id="te-note" className="textarea" style={{ minHeight: 70 }} value={v.note ?? ""} onChange={(e) => up({ note: e.target.value || undefined })} placeholder="על מה זה היה? (עוזר ליועץ להבין)" />
         </Field>

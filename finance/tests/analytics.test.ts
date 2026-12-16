@@ -294,3 +294,34 @@ describe("forecast and net worth", () => {
     expect(nw.net).toBe(7500);
   });
 });
+
+import { toDrafts } from "../src/lib/ai";
+describe("reading results", () => {
+  it("applies learned rules, flags duplicates and normalises rows", () => {
+    const d = withTxns([tx({ id: "old", date: "2026-12-02", merchant: "פרטנר", amount: 69, category: "telecom" })], {
+      rules: { "קפה גורמה": { category: "dining", hits: 3, updatedAt: 1 } },
+    });
+    const r = toDrafts(
+      {
+        transactions: [
+          { date: "2026-12-14", merchant: "קפה גורמה", amount: "42.50", kind: "expense", category: "shopping" },
+          { date: "2026-12-14", merchant: "קפה גורמה", amount: 80, kind: "expense", category: "gifts", note: "מתנה לאמא" },
+          { date: "2026-12-02", merchant: "פרטנר תקשורת", amount: 69, kind: "expense", category: "telecom" },
+          { date: "2026-12-09", merchant: "ZARA", amount: -129, kind: "expense", category: "clothing" },
+          { date: "bad", merchant: "X", amount: 0 },
+        ],
+      },
+      d,
+      "k",
+    );
+    expect(r.drafts).toHaveLength(4);
+    expect(r.drafts[0].category).toBe("dining");
+    expect(r.drafts[0].learned).toBe(true);
+    expect(r.drafts[0].amount).toBe(42.5);
+    expect(r.drafts[1].category).toBe("gifts");
+    expect(r.drafts[2].duplicateOf).toBe("old");
+    expect(r.drafts[2].include).toBe(false);
+    expect(r.drafts[3].kind).toBe("refund");
+    expect(r.drafts[3].amount).toBe(129);
+  });
+});

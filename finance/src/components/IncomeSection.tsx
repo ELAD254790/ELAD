@@ -1,5 +1,5 @@
 import type { AppData } from "../lib/types";
-import { monthSummary } from "../lib/analytics";
+import { monthSummary, spendValue } from "../lib/analytics";
 import { catLabel } from "../lib/categories";
 import { ils, monthShort, pct } from "../lib/format";
 import { Bars } from "../charts/charts";
@@ -80,6 +80,46 @@ export function IncomeSection({ d, months }: { d: AppData; months: string[] }) {
             <p className="muted small">העלה צילום של תלוש השכר בדף ההוספה — תקבל כאן מעקב ברוטו/נטו, הפרשות פנסיה והשתלמות, ובדיקת נקודות זיכוי.</p>
           )}
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** Trips, events and projects: what each one really cost. */
+export function TagsSection({ d }: { d: AppData }) {
+  const groups = new Map<string, { total: number; count: number; from: string; to: string }>();
+  for (const m of Object.values(d.months))
+    for (const t of m.txns) {
+      if (!t.tags?.length || (t.kind !== "expense" && t.kind !== "refund")) continue;
+      for (const tg of t.tags) {
+        const g = groups.get(tg) ?? { total: 0, count: 0, from: t.date, to: t.date };
+        g.total += spendValue(t);
+        g.count++;
+        if (t.date < g.from) g.from = t.date;
+        if (t.date > g.to) g.to = t.date;
+        groups.set(tg, g);
+      }
+    }
+  if (!groups.size) return null;
+  const rows = [...groups.entries()].sort((a, b) => b[1].total - a[1].total);
+  return (
+    <section className="section">
+      <div className="section-head">
+        <h2>טיולים, אירועים ופרויקטים</h2>
+        <span className="small muted">לפי תגיות</span>
+      </div>
+      <div className="list">
+        {rows.map(([tg, g]) => (
+          <div key={tg} className="li" style={{ cursor: "default", gridTemplateColumns: "minmax(0,1fr) auto" }}>
+            <div>
+              <div className="li-title">#{tg}</div>
+              <div className="li-sub">
+                {g.count} תנועות · {g.from.split("-").reverse().slice(0, 2).join(".")}–{g.to.split("-").reverse().slice(0, 2).join(".")}
+              </div>
+            </div>
+            <div className="li-amt money">{ils(g.total)}</div>
+          </div>
+        ))}
       </div>
     </section>
   );

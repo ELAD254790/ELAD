@@ -75,6 +75,7 @@ interface RawTxn {
   fixed_id?: string | null;
   question?: string | null;
   share?: number | null;
+  tags?: string[] | null;
 }
 
 interface RawExtract {
@@ -154,13 +155,14 @@ READING RULES
 - merchant: a clean, short, human name in the original language (e.g. "שופרסל דיל", "Wolt", "Netflix"). raw: the text exactly as printed.
 - necessity: need (essential: rent, groceries, bills, health, commuting), want (choice), save (investment).
 - note: a short Hebrew note only when the explanation or the screenshot adds meaning (e.g. "מתנה לאמא", "חצי החזר לחבר").
+- tags: when the explanation ties purchases to a trip, event or project (e.g. "הטיול ליוון", "החתונה של דנה", "שיפוץ"), give them the same short Hebrew tag (e.g. ["יוון 2026"]); otherwise null.
 - share: when the explanation says an expense was shared and only part was really the user's (e.g. "חצי שלי", "חילקנו ב-3", "שילמתי על כולם והם יחזירו לי"), set share to the user's fraction (0.5, 0.33…); otherwise null. If friends already paid the user back, record that payback as a refund instead.
 - confidence 0..1 — lower it for anything cut off, blurry, guessed or ambiguous. If you are unsure about something the user can answer, put a short Hebrew question in question.
 - If an image is a payslip (תלוש שכר), fill payslip with the numbers you can read (monthly ₪) and in payslip.notes add short Hebrew observations a sharp accountant would make (missing tax credit points, no keren hishtalmut, pension below the legal minimum, etc.). Also add one income transaction for the net salary if the pay date is visible.
 - If an image shows account balances (bank, investment, pension, keren hishtalmut), list them in balances.
 
 OUTPUT: only one JSON object, no prose, exactly this shape:
-{"doc_type":"credit_card|bank|payslip|investment|receipt|text|mixed|other","summary":"one Hebrew sentence on what you read","transactions":[{"date":"YYYY-MM-DD","merchant":"","raw":"","amount":0,"kind":"expense","category":"groceries","necessity":"need","installment":null,"original_amount":null,"original_currency":null,"payment":null,"note":null,"share":null,"confidence":0.95,"fixed_id":null,"question":null}],"payslip":null,"balances":[],"statement_total":null,"warnings":["Hebrew notes about anything unreadable or suspicious"]}`;
+{"doc_type":"credit_card|bank|payslip|investment|receipt|text|mixed|other","summary":"one Hebrew sentence on what you read","transactions":[{"date":"YYYY-MM-DD","merchant":"","raw":"","amount":0,"kind":"expense","category":"groceries","necessity":"need","installment":null,"original_amount":null,"original_currency":null,"payment":null,"note":null,"tags":null,"share":null,"confidence":0.95,"fixed_id":null,"question":null}],"payslip":null,"balances":[],"statement_total":null,"warnings":["Hebrew notes about anything unreadable or suspicious"]}`;
 }
 
 const KINDS: TxnKind[] = ["expense", "income", "refund", "transfer", "investment"];
@@ -202,7 +204,8 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
     const rule = d.rules[normalizeMerchant(merchant)];
     let category = typeof r.category === "string" && CAT[r.category] ? r.category : "";
     let learned = false;
-    if (rule && (kind === "expense" || kind === "refund") && CAT[rule.category]?.kind === "expense") {
+    // the person's rule wins, unless this row carries its own explanation (then the model already weighed both)
+    if (rule && !r.note && (kind === "expense" || kind === "refund") && CAT[rule.category]?.kind === "expense") {
       learned = rule.category !== category;
       category = rule.category;
     }
@@ -234,6 +237,7 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
       payment: r.payment ?? undefined,
       confidence: typeof r.confidence === "number" ? Math.max(0, Math.min(1, r.confidence)) : 0.8,
       share: typeof r.share === "number" && r.share > 0 && r.share < 1 ? Math.round(r.share * 100) / 100 : undefined,
+      tags: Array.isArray(r.tags) && r.tags.length ? r.tags.map((x) => String(x).trim().slice(0, 30)).filter(Boolean).slice(0, 3) : undefined,
       question: r.question ?? null,
       fixedMatch,
       fixedId: fixedMatch ?? undefined,
@@ -510,6 +514,7 @@ export function financeContext(d: AppData, month: string, opts: { maxTxns?: numb
       if (t.installment) parts.push(`installment ${t.installment.index}/${t.installment.total}`);
       if (t.worth) parts.push(`user-rated:${t.worth}`);
       if (t.share !== undefined && t.share < 1) parts.push(`user's share ${Math.round(t.share * 100)}%`);
+      if (t.tags?.length) parts.push(`tags:${t.tags.join("/")}`);
       if (t.fixedId) parts.push("fixed");
       return parts.filter((x) => x !== "").join(" | ");
     }),
@@ -696,7 +701,7 @@ export function chatTools(d: AppData): AITool[] {
     {
       name: "query_transactions",
       description:
-        "Search the user's transactions. Returns up to 80 rows (date, merchant, amount, kind, category, note) plus the total of all matches. Filter by month (YYYY-MM), from/to months, category id, merchant text, kind, min/max amount.",
+        "Search the user's transactions. Returns up to 80 rows (date, merchant, amount, kind, category, note) plus the total of all matches. Filter by month (YYYY-MM), from/to months, category id, merchant text, kind, min/max amount, or tag (trip/event label).",
       inputSchema: {
         type: "object",
         properties: {
@@ -708,6 +713,7 @@ export function chatTools(d: AppData): AITool[] {
           kind: { type: "string", enum: ["expense", "income", "refund", "transfer", "investment"] },
           min: { type: "number" },
           max: { type: "number" },
+          tag: { type: "string" },
         },
       },
       execute(input) {
@@ -722,6 +728,7 @@ export function chatTools(d: AppData): AITool[] {
           if (q.kind && t.kind !== q.kind) return false;
           if (q.min !== undefined && t.amount < Number(q.min)) return false;
           if (q.max !== undefined && t.amount > Number(q.max)) return false;
+          if (q.tag && !(t.tags ?? []).includes(String(q.tag))) return false;
           if (m && !normalizeMerchant(t.merchant).includes(m) && !normalizeMerchant(t.note ?? "").includes(m)) return false;
           return true;
         });

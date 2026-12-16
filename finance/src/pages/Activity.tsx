@@ -23,6 +23,7 @@ export default function Activity() {
   const [kind, setKind] = useState<TxnKind | "">("");
   const [scope, setScope] = useState<"month" | "all">("month");
   const [day, setDay] = useState("");
+  const [tag, setTag] = useState("");
   const [editing, setEditing] = useState<Txn | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recat, setRecat] = useState(false);
@@ -49,13 +50,15 @@ export default function Activity() {
       if (day && t.date !== day) return false;
       if (cat && t.category !== cat) return false;
       if (kind && t.kind !== kind) return false;
+      if (tag && !(t.tags ?? []).includes(tag)) return false;
       if (needle) {
         const hay = normalizeMerchant(`${t.merchant} ${t.note ?? ""} ${t.raw ?? ""} ${catLabel(t.category)}`);
         if (!hay.includes(needle) && !String(t.amount).includes(q.trim())) return false;
       }
       return true;
     });
-  }, [d, q, cat, kind, scope, month, day]);
+  }, [d, q, cat, kind, scope, month, day, tag]);
+  const tags = useMemo(() => [...new Set(allTxns(d).flatMap((t) => t.tags ?? []))].sort(), [d]);
 
   const groups = useMemo(() => {
     const g = new Map<string, Txn[]>();
@@ -154,6 +157,22 @@ export default function Activity() {
           <Download size={18} /> CSV
         </button>
       </div>
+      {tags.length > 0 && (
+        <div className="row wrap" style={{ marginBottom: 10, gap: 6 }}>
+          {tags.map((tg) => (
+            <button
+              key={tg}
+              className={`chip ${tag === tg ? "solid" : ""}`}
+              onClick={() => {
+                setTag(tag === tg ? "" : tg);
+                if (tag !== tg) setScope("all");
+              }}
+            >
+              #{tg}
+            </button>
+          ))}
+        </div>
+      )}
       {(cat || day || kind) && (
         <div className="row wrap" style={{ marginBottom: 10 }}>
           {cat && (

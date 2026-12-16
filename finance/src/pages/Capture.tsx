@@ -476,6 +476,15 @@ export default function Capture() {
               <li>אפשר להעלות גם תלוש שכר — תקבל בדיקה שלו, כולל נקודות זיכוי.</li>
             </ul>
           </div>
+          <details className="panel line">
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>איך מורידים דף חיוב או קובץ Excel?</summary>
+            <ul style={{ margin: "10px 0 0", paddingInlineStart: 18, display: "grid", gap: 6, fontSize: 14.5 }}>
+              <li>באתר או באפליקציה של חברת האשראי: נכנסים לפירוט העסקאות של החודש ומחפשים „ייצוא לאקסל”, „הורדה” או סמל של קובץ. גם ה-PDF של דף החיוב החודשי עובד.</li>
+              <li>בבנק: תנועות בעו״ש → ייצוא/הדפסה לאקסל או PDF.</li>
+              <li>באפליקציה בטלפון: צילומי מסך של רשימת העסקאות, מלמעלה למטה, עם קצת חפיפה בין צילומים.</li>
+              <li>ביט ופייבוקס: צילום של היסטוריית ההעברות + שורה על מה כל העברה.</li>
+            </ul>
+          </details>
           <div className="panel line">
             <div className="row" style={{ marginBottom: 6 }}>
               <Layers size={18} />
@@ -558,6 +567,11 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
               </span>
             </span>
           ) : null}
+          {x.tags?.map((tg) => (
+            <span key={tg} className="chip">
+              #{tg}
+            </span>
+          ))}
           {x.share !== undefined && x.share < 1 && <span className="chip">החלק שלי {Math.round(x.share * 100)}%</span>}
           {x.fixedMatch && <span className="chip">קבועה</span>}
           {x.learned && <span className="chip good">לפי חוק שלך</span>}
