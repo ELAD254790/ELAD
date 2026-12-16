@@ -78,6 +78,12 @@ export default function Home() {
     else if (a.kind === "prefill") {
       setIntent({ type: "prefill", text: a.text });
       go("add");
+    } else if (a.kind === "update-fixed") {
+      store.saveFixed(
+        d.fixed.map((f) => (f.id === a.fixedId ? { ...f, amount: a.amount } : f)),
+        "עדכון סכום קבוע",
+      );
+      toast("הסכום עודכן", { label: "בטל", run: () => store.undo() });
     } else if (a.kind === "add-fixed") {
       store.saveFixed(
         [

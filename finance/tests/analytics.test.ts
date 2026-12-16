@@ -372,3 +372,15 @@ describe("small wins", () => {
     expect(achievements(d).every((a) => !a.earned)).toBe(true);
   });
 });
+
+import { buildInsights } from "../src/lib/insights";
+describe("insights", () => {
+  it("flags a bill charged twice in a month", () => {
+    const d = withTxns([
+      tx({ date: "2026-11-03", merchant: "NETFLIX.COM", amount: 55, category: "subscriptions" }),
+      tx({ date: "2026-11-04", merchant: "NETFLIX.COM", amount: 55, category: "subscriptions" }),
+    ]);
+    const ins = buildInsights(d, "2026-11");
+    expect(ins.some((i) => i.id.startsWith("double-"))).toBe(true);
+  });
+});
