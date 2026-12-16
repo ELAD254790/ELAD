@@ -14,6 +14,7 @@ import { WorthQuick } from "../components/WorthQuick";
 import { GettingStarted, MonthClose } from "../components/MonthClose";
 import { ForecastCard } from "../components/Forecast";
 import { QuickAdd } from "../components/QuickAdd";
+import { FunRow } from "../components/Fun";
 import type { Route } from "../lib/services";
 
 function cumulative(daily: number[], upto?: number) {
@@ -253,6 +254,8 @@ export default function Home() {
           <div className="stat-delta muted">יעד {d.profile?.savingsTarget ?? 0}%</div>
         </div>
       </div>
+
+      {isCurrent && <FunRow d={d} />}
 
       <div className="cols section">
         <section>

@@ -8,6 +8,7 @@ import { Bars, Heatmap, MonthColumns, Ring, Spark } from "../charts/charts";
 import { CatIcon, Seg } from "../components/ui";
 import { MonthNav } from "../components/MonthNav";
 import { IncomeSection, TagsSection } from "../components/IncomeSection";
+import { Achievements } from "../components/Fun";
 
 export default function Insights() {
   const d = useData();
@@ -269,6 +270,7 @@ export default function Insights() {
           {week.some((v) => v > 0) && <p className="small muted" style={{ marginTop: 8 }}>כהה יותר = יום יקר יותר. לחץ על יום לפירוט.</p>}
         </section>
       </div>
+      <Achievements d={d} />
       {month !== currentMonth() && <p className="small muted section">מוצג: {monthName(month)}</p>}
     </div>
   );

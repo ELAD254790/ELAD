@@ -355,3 +355,20 @@ describe("quick add", () => {
     expect(r.kind === "txn" && r.txn.amount).toBe(12.5);
   });
 });
+
+import { closeStreak, noSpendDays, achievements } from "../src/lib/fun";
+describe("small wins", () => {
+  it("counts no-spend days ignoring fixed bills", () => {
+    const d = withTxns([
+      tx({ date: "2026-12-02", amount: 50 }),
+      tx({ date: "2026-12-03", amount: 4000, fixedId: "f1", merchant: "שכירות", category: "housing" }),
+      tx({ date: "2026-12-05", amount: 20 }),
+    ]);
+    expect(noSpendDays(d, "2026-12", "2026-12-06")).toEqual({ days: 4, of: 6 });
+  });
+  it("achievements and streak start empty", () => {
+    const d = emptyData();
+    expect(closeStreak(d)).toBe(0);
+    expect(achievements(d).every((a) => !a.earned)).toBe(true);
+  });
+});
