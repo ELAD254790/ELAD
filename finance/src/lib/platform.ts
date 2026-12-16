@@ -582,3 +582,37 @@ export function hotRestore(cb: (data: Any) => void) {
     cb({});
   }
 }
+
+// =====================================================================================
+// Desktop app (installed from the Claude desktop app)
+// =====================================================================================
+
+export async function openDesktop(): Promise<Any | null> {
+  if (!hasClaude()) return null;
+  return useWithin("desktop", 12000);
+}
+
+/** The app icon: the compass needle on an ink tile, drawn at 256 px. */
+export function drawAppIcon(): string {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#111110";
+  x.beginPath();
+  x.roundRect(0, 0, 256, 256, 52);
+  x.fill();
+  const needle = (color: string, pts: [number, number][]) => {
+    x.fillStyle = color;
+    x.beginPath();
+    pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+    x.closePath();
+    x.fill();
+  };
+  needle("#ffffff", [[128, 36], [154, 128], [128, 220], [102, 128]]);
+  needle("#ffe600", [[128, 36], [154, 128], [102, 128]]);
+  x.fillStyle = "#111110";
+  x.beginPath();
+  x.arc(128, 128, 13, 0, Math.PI * 2);
+  x.fill();
+  return c.toDataURL("image/png");
+}

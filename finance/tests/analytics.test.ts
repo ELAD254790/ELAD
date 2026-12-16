@@ -325,3 +325,33 @@ describe("reading results", () => {
     expect(r.drafts[3].amount).toBe(129);
   });
 });
+
+import { parseQuick } from "../src/lib/quick";
+describe("quick add", () => {
+  const now = new Date(2026, 11, 16, 12);
+  it("parses amount, place and yesterday", () => {
+    const r = parseQuick("45 פלאפל", emptyData(), now);
+    expect(r.kind).toBe("txn");
+    if (r.kind === "txn") {
+      expect(r.txn.amount).toBe(45);
+      expect(r.txn.merchant).toBe("פלאפל");
+      expect(r.txn.category).toBe("dining");
+      expect(r.txn.date).toBe("2026-12-16");
+    }
+    const y = parseQuick("דלק 230 ₪ אתמול", emptyData(), now);
+    expect(y.kind === "txn" && y.txn.date).toBe("2026-12-15");
+    expect(y.kind === "txn" && y.txn.category).toBe("transport");
+    expect(y.kind === "txn" && y.txn.merchant).toBe("דלק");
+  });
+  it("hands longer stories to Claude and ignores empty input", () => {
+    expect(parseQuick("45 פלאפל ו-120 דלק", emptyData(), now).kind).toBe("ai");
+    expect(parseQuick("פלאפל", emptyData(), now).kind).toBe("none");
+  });
+  it("uses learned rules first", () => {
+    const d = emptyData();
+    d.rules["הקיוסק של משה"] = { category: "groceries", hits: 2, updatedAt: 1 };
+    const r = parseQuick("12.5 הקיוסק של משה", d, now);
+    expect(r.kind === "txn" && r.txn.category).toBe("groceries");
+    expect(r.kind === "txn" && r.txn.amount).toBe(12.5);
+  });
+});

@@ -13,6 +13,7 @@ import { TxnRow } from "../components/TxnRow";
 import { WorthQuick } from "../components/WorthQuick";
 import { GettingStarted, MonthClose } from "../components/MonthClose";
 import { ForecastCard } from "../components/Forecast";
+import { QuickAdd } from "../components/QuickAdd";
 import type { Route } from "../lib/services";
 
 function cumulative(daily: number[], upto?: number) {
@@ -106,6 +107,7 @@ export default function Home() {
         <MonthNav />
       </div>
 
+      {isCurrent && <QuickAdd />}
       {isCurrent && <GettingStarted d={d} />}
       {isCurrent && <MonthClose d={d} />}
 

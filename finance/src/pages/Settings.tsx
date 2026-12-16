@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, Upload, Trash2 } from "lucide-react";
 import { store, useStore } from "../lib/store";
 import { useAI } from "../lib/services";
-import { saveFile, hasClaude } from "../lib/platform";
+import { saveFile, hasClaude, openDesktop } from "../lib/platform";
 import type { Profile, Tone } from "../lib/types";
 import { catLabel, CATEGORIES } from "../lib/categories";
 import { Field, NumInput, Seg, Sheet, Switch, toast } from "../components/ui";
@@ -137,6 +137,8 @@ export default function Settings() {
             </Field>
           )}
 
+          <DesktopInstall />
+
           <div className="section-head" style={{ marginTop: 16 }}>
             <h2>גיבוי</h2>
           </div>
@@ -258,6 +260,42 @@ export default function Settings() {
           </div>
         </Sheet>
       )}
+    </div>
+  );
+}
+
+/** Offer "install as an app" where the Claude desktop app allows it. */
+function DesktopInstall() {
+  const [desk, setDesk] = useState<{ install: { state(): Promise<string>; request(): Promise<string>; open?: () => Promise<string> } } | null>(null);
+  const [state, setState] = useState<string>("unavailable");
+  useEffect(() => {
+    let alive = true;
+    openDesktop().then(async (d) => {
+      if (!alive || !d?.install || d.fs !== undefined || d.app?.dock) return; // already inside the app
+      setDesk(d);
+      setState(await d.install.state().catch(() => "unavailable"));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!desk || (state !== "available" && !(state === "installed" && desk.install.open))) return null;
+  return (
+    <div className="panel line" style={{ marginTop: 16 }}>
+      <b>אפליקציה במחשב</b>
+      <p className="small muted" style={{ margin: "4px 0 10px" }}>
+        חלון משלה ואייקון משלה, בלי לחפש את הקישור. הנתונים אותם נתונים.
+      </p>
+      <button
+        className="btn"
+        onClick={() =>
+          (state === "installed" && desk.install.open ? desk.install.open() : desk.install.request())
+            .then((r) => setState(r === "installed" ? "installed" : state))
+            .catch(() => toast("ההתקנה לא זמינה כאן"))
+        }
+      >
+        {state === "installed" ? "פתח את האפליקציה" : "התקן כאפליקציה במחשב"}
+      </button>
     </div>
   );
 }

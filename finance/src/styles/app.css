@@ -1663,3 +1663,13 @@ input[type="range"] {
   border-color: color-mix(in srgb, var(--bad) 45%, transparent);
   color: var(--bad);
 }
+.quick {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.quick .btn {
+  width: 48px;
+  padding: 0;
+  flex: none;
+}
