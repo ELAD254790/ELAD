@@ -362,8 +362,8 @@ function AccountEditor({ a, onClose }: { a: Account; onClose: () => void }) {
           </Field>
         </div>
         <div className="grid-2">
-          <Field label={isLiability(v) ? "יתרת חוב" : "יתרה"}>
-            <NumInput id="acc-balance" value={v.balance} onChange={(n) => up({ balance: Math.abs(n ?? 0) })} />
+          <Field label={isLiability(v) ? "יתרת חוב" : v.type === "checking" ? "יתרה (במינוס — עם סימן מינוס)" : "יתרה"}>
+            <NumInput id="acc-balance" value={v.balance} onChange={(n) => up({ balance: isLiability(v) || v.type !== "checking" ? Math.abs(n ?? 0) : n ?? 0 })} />
           </Field>
           <Field label="גוף מנהל / בנק">
             <input id="acc-provider" className="input" value={v.provider ?? ""} onChange={(e) => up({ provider: e.target.value || undefined })} />

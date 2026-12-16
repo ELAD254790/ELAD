@@ -9,12 +9,14 @@ import { CATEGORIES, catLabel, EXPENSE_CATS } from "../lib/categories";
 import type { FixedExpense, Goal } from "../lib/types";
 import { CatIcon, Field, Money, NumInput, Seg, Sheet, Switch, toast } from "../components/ui";
 import { Bars } from "../charts/charts";
+import { ForecastCard } from "../components/Forecast";
+import { WhatIf } from "../components/WhatIf";
 import type { AIError } from "../lib/platform";
 
-type Tab = "fixed" | "budget" | "goals" | "installments";
+type Tab = "forecast" | "whatif" | "fixed" | "budget" | "goals" | "installments";
 
 export default function Plan() {
-  const [tab, setTab] = useState<Tab>("fixed");
+  const [tab, setTab] = useState<Tab>("forecast");
   return (
     <div className="page">
       <div className="page-head">
@@ -27,6 +29,8 @@ export default function Plan() {
           onChange={setTab}
           label="אזור"
           options={[
+            { v: "forecast", l: "החודש הבא" },
+            { v: "whatif", l: "מה אם" },
             { v: "fixed", l: "קבועות" },
             { v: "budget", l: "תקציב" },
             { v: "goals", l: "יעדים" },
@@ -34,24 +38,28 @@ export default function Plan() {
           ]}
         />
       </div>
+      {tab === "forecast" && <ForecastTab />}
+      {tab === "whatif" && <WhatIf />}
       {tab === "fixed" && <Fixed />}
       {tab === "budget" && <Budget />}
       {tab === "goals" && <Goals />}
       {tab === "installments" && <Installments />}
-      <div className="row wrap section">
-        <a className="btn ghost" href="#wealth">
-          הון והשקעות
-        </a>
-        <a className="btn ghost" href="#insights">
-          ניתוח
-        </a>
-        <a className="btn ghost" href="#learn">
-          עקרונות
-        </a>
-        <a className="btn ghost" href="#settings">
-          הגדרות
-        </a>
-      </div>
+    </div>
+  );
+}
+
+// =====================================================================================
+
+function ForecastTab() {
+  const d = useData();
+  const next = addMonths(currentMonth(), 1);
+  if (!(d.profile?.expectedNetIncome || Object.keys(d.months).length)) {
+    return <div className="empty"><h2>אין עדיין על מה לבסס תחזית</h2><p>הוסף הכנסה צפויה בהגדרות, הוצאות קבועות, וחודש אחד של תנועות.</p></div>;
+  }
+  return (
+    <div className="cols">
+      <ForecastCard d={d} month={next} />
+      <ForecastCard d={d} month={addMonths(next, 1)} compact />
     </div>
   );
 }

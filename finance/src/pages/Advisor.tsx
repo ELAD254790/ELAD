@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, Sparkles, RotateCcw, Mic, Check, X, Trash2, ShoppingBag, MessageCircle, FileText } from "lucide-react";
+import { Send, Sparkles, RotateCcw, Mic, Check, X, Trash2, ShoppingBag, MessageCircle, FileText, CalendarDays } from "lucide-react";
+import { YearReview } from "../components/YearReview";
 import { store, useData } from "../lib/store";
 import { useAI, useDictation, useMonth } from "../lib/services";
 import { chatRules, chatTools, generateReport, judgePurchase, type PurchaseVerdict } from "../lib/ai";
@@ -13,7 +14,7 @@ import { Ring } from "../charts/charts";
 import { MonthNav } from "../components/MonthNav";
 import { TONE_INFO } from "./Welcome";
 
-type Tab = "report" | "chat" | "buy";
+type Tab = "report" | "chat" | "buy" | "year";
 
 export default function Advisor() {
   const [tab, setTab] = useState<Tab>("report");
@@ -32,12 +33,14 @@ export default function Advisor() {
             { v: "report", l: <span className="row" style={{ gap: 6 }}><FileText size={16} />דוח חודשי</span> },
             { v: "chat", l: <span className="row" style={{ gap: 6 }}><MessageCircle size={16} />שאל</span> },
             { v: "buy", l: <span className="row" style={{ gap: 6 }}><ShoppingBag size={16} />לקנות?</span> },
+            { v: "year", l: <span className="row" style={{ gap: 6 }}><CalendarDays size={16} />השנה שלי</span> },
           ]}
         />
       </div>
       {tab === "report" && <Report />}
       {tab === "chat" && <Chat />}
       {tab === "buy" && <Buy />}
+      {tab === "year" && <YearReview />}
     </div>
   );
 }

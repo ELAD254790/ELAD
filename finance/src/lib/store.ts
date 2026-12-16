@@ -13,6 +13,7 @@ import type {
   Profile,
   Settings,
   Txn,
+  YearReport,
 } from "./types";
 import { openStore, type DocBody, type DocStore, type Docs, StoreError } from "./platform";
 import { monthOf } from "./format";
@@ -36,6 +37,7 @@ export function emptyData(): AppData {
     rules: {},
     commitments: [],
     reports: {},
+    years: {},
     chat: [],
     settings: { ...DEFAULT_SETTINGS },
   };
@@ -72,6 +74,9 @@ export function docsToData(docs: Docs): AppData {
     } else if (id.startsWith("r-")) {
       const r = b as unknown as MonthReport;
       if (r.month) d.reports[r.month] = r;
+    } else if (id.startsWith("y-")) {
+      const y = b as unknown as YearReport;
+      if (y.year) d.years[y.year] = y;
     }
   }
   d.settings.apiKey = readLocal(LOCAL_SECRET_KEY);
@@ -96,6 +101,7 @@ export function dataToDocs(d: AppData): Docs {
   docs.chat = { messages: d.chat };
   for (const m of Object.values(d.months)) docs[`m-${m.month}`] = m as unknown as DocBody;
   for (const r of Object.values(d.reports)) docs[`r-${r.month}`] = r as unknown as DocBody;
+  for (const y of Object.values(d.years)) docs[`y-${y.year}`] = y as unknown as DocBody;
   return docs;
 }
 
@@ -349,6 +355,9 @@ class Store {
   }
   saveReport(r: MonthReport) {
     return this.writeDocs([[`r-${r.month}`, r as unknown as DocBody]]);
+  }
+  saveYear(y: YearReport) {
+    return this.writeDocs([[`y-${y.year}`, y as unknown as DocBody]]);
   }
   saveChat(messages: ChatMessage[]) {
     return this.writeDocs([["chat", { messages: messages.slice(-60) }]]);

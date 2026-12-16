@@ -17,6 +17,8 @@ import {
   anomalies,
   budgetLines,
   similar,
+  forecastMonth,
+  netWorth,
 } from "../src/lib/analytics";
 import { emptyData } from "../src/lib/store";
 import type { AppData, FixedExpense, Txn } from "../src/lib/types";
@@ -255,5 +257,40 @@ describe("json parsing", () => {
   it("accepts fenced and wrapped JSON", () => {
     expect(parseJsonLoose<{ a: number }>('```json\n{"a":1}\n```').a).toBe(1);
     expect(parseJsonLoose<number[]>("here you go: [1,2,3] thanks")).toEqual([1, 2, 3]);
+  });
+});
+
+describe("forecast and net worth", () => {
+  it("builds next month from income, fixed, installments and typical spending", () => {
+    const rent: FixedExpense = { id: "f1", name: "שכירות", amount: 4000, category: "housing", kind: "rent", frequency: "monthly", essential: true, active: true };
+    const months = ["2026-09", "2026-10", "2026-11"];
+    const txns = months.flatMap((m) => [
+      tx({ date: `${m}-01`, amount: 4000, category: "housing", merchant: "שכירות", fixedId: "f1" }),
+      tx({ date: `${m}-10`, amount: 2000, category: "groceries" }),
+      tx({ date: `${m}-10`, kind: "income", amount: 12000, category: "salary", merchant: "משכורת" }),
+    ]);
+    txns.push(tx({ date: "2026-11-15", amount: 300, merchant: "KSP", category: "shopping", installment: { index: 2, total: 5 } }));
+    const d = withTxns(txns, {
+      fixed: [rent],
+      profile: { name: "", household: 1, savingsTarget: 10, tone: "honest", values: "", employment: "employee", onboarded: true, createdAt: 0 },
+    });
+    const f = forecastMonth(d, "2026-12");
+    expect(f.income).toBe(12000);
+    expect(f.fixed).toBe(4000);
+    expect(f.installments).toBe(300);
+    expect(f.savingsGoal).toBe(1200);
+    // baseline spend = (6000*2 + 6300)/3 = 6100; minus fixed 4000 and installments 300
+    expect(f.variable).toBeCloseTo(1800);
+    expect(f.left).toBeCloseTo(12000 - 4000 - 300 - 1800 - 1200);
+  });
+
+  it("treats an overdrawn checking account as debt", () => {
+    const nw = netWorth([
+      { id: "a", name: "עו\"ש", type: "checking", balance: -2500, liquid: true, history: [] },
+      { id: "b", name: "פיקדון", type: "savings", balance: 10000, liquid: true, history: [] },
+    ]);
+    expect(nw.liquid).toBe(10000);
+    expect(nw.debts).toBe(2500);
+    expect(nw.net).toBe(7500);
   });
 });

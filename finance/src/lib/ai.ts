@@ -11,6 +11,7 @@ import type {
   Tone,
   Txn,
   TxnKind,
+  YearReport,
 } from "./types";
 import { CATEGORIES, CAT, catLabel, catsForKind, defaultCategoryFor, guessCategory, normalizeMerchant } from "./categories";
 import {
@@ -36,6 +37,7 @@ import {
   safeToSpend,
   yearsToFreedom,
   futureValue,
+  yearStats,
 } from "./analytics";
 import { addMonths, currentMonth, monthName, todayStr, uid } from "./format";
 import { ISRAEL_FACTS, principlesForPrompt } from "./knowledge";
@@ -572,6 +574,68 @@ export async function generateReport(ai: AI, d: AppData, month: string, tone: To
     commitmentsReview: arr(raw.commitmentsReview),
     suggestedCommitments: arr(raw.suggestedCommitments),
     potentialMonthly: Number(raw.potentialMonthly) || 0,
+  };
+}
+
+// =====================================================================================
+// 3b. The year in review
+
+export async function generateYear(ai: AI, d: AppData, year: string, tone: Tone, opts: AskOptions = {}): Promise<YearReport> {
+  const y = yearStats(d, year);
+  const ctx = {
+    year,
+    monthsTracked: y.months.length,
+    income: r0(y.income),
+    spend: r0(y.spend),
+    invested: r0(y.invest),
+    savingsRatePct: Math.round(y.savingsRate * 100),
+    categories: y.byCategory.slice(0, 14).map(([c, v]) => ({ name: catLabel(c), total: r0(v), perMonth: r0(v / Math.max(1, y.months.length)) })),
+    topMerchants: y.topMerchants.map((m) => ({ name: m.name, total: r0(m.total), visits: m.count })),
+    biggestPurchase: y.biggest ? { merchant: y.biggest.merchant, amount: r0(y.biggest.amount), date: y.biggest.date } : null,
+    bestMonth: y.bestMonth && { month: y.bestMonth.month, savingsRatePct: Math.round(y.bestMonth.rate * 100) },
+    worstMonth: y.worstMonth && { month: y.worstMonth.month, savingsRatePct: Math.round(y.worstMonth.rate * 100) },
+    regrettedTotal: r0(y.regret),
+    lovedTotal: r0(y.loved),
+    smallCafePurchases: y.smallCoffees,
+    deliveryOrders: y.deliveryCount,
+    monthlyReports: Object.values(d.reports)
+      .filter((r) => r.month.startsWith(year))
+      .map((r) => ({ month: r.month, score: r.score, headline: r.headline })),
+    commitments: d.commitments.filter((c) => c.month.startsWith(year)).map((c) => ({ text: c.text, status: c.status })),
+    netWorth: netWorth(d.accounts),
+    goals: d.goals.map((g) => ({ name: g.name, target: g.target, saved: g.saved, deadline: g.deadline })),
+    profile: d.profile ? { values: d.profile.values, wantsToFix: d.profile.painPoints, savingsTargetPct: d.profile.savingsTarget } : null,
+  };
+  const raw = await ai.json<Partial<YearReport>>(
+    `You are the user's personal CFO writing their year-in-review for ${year}. They are Israeli and asked for honest, specific feedback. Write in fluent Hebrew (male second person singular). ${TONES[tone]}
+Use ONLY these numbers (₪). Do not invent figures.
+\`\`\`json
+${JSON.stringify(ctx)}
+\`\`\`
+Principles to judge by:
+${principlesForPrompt()}
+Write:
+- title: a short, punchy Hebrew title for their year (max 8 words).
+- letter: 3–5 short paragraphs, separated by blank lines: what the year says about them with money, the biggest win, the biggest leak (with ₪ per year), what they did that matched their values, and where the next year's money really is.
+- highlights: 3–5 short lines worth celebrating (numbers included).
+- lowlights: 2–4 short honest lines (numbers included).
+- resolutions: exactly 3 measurable money resolutions for next year; when one is a monthly spending ceiling, give the category id (one of: ${CATEGORIES.filter((c) => c.kind === "expense").map((c) => c.id).join(", ")}) and monthlyTarget.
+- grade: A+, A, B, C, D or F for the year.
+Reply with only JSON: {"title":"","letter":"","highlights":[""],"lowlights":[""],"resolutions":[{"text":"","category":null,"monthlyTarget":null}],"grade":"B"}`,
+    { tier: "complex", cache: false, ...opts },
+  );
+  const arr = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
+  return {
+    id: `y-${year}`,
+    year,
+    createdAt: Date.now(),
+    tone,
+    grade: String(raw.grade ?? "—").slice(0, 3),
+    title: String(raw.title ?? ""),
+    letter: String(raw.letter ?? ""),
+    highlights: arr<string>(raw.highlights).map(String),
+    lowlights: arr<string>(raw.lowlights).map(String),
+    resolutions: arr<YearReport["resolutions"][number]>(raw.resolutions).slice(0, 5),
   };
 }
 

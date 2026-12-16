@@ -205,6 +205,19 @@ export interface MonthReport {
   potentialMonthly?: number;
 }
 
+export interface YearReport {
+  id: string; // y-YYYY
+  year: string;
+  createdAt: number;
+  tone: Tone;
+  grade: string;
+  title: string;
+  letter: string;
+  highlights: string[];
+  lowlights: string[];
+  resolutions: { text: string; category?: string; monthlyTarget?: number }[];
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -229,6 +242,7 @@ export interface AppData {
   rules: Record<string, MerchantRule>; // normalized merchant -> rule
   commitments: Commitment[];
   reports: Record<string, MonthReport>; // YYYY-MM -> report
+  years: Record<string, YearReport>; // YYYY -> yearly review
   chat: ChatMessage[];
   settings: Settings;
 }

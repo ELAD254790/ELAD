@@ -63,3 +63,44 @@ export function MonthClose({ d }: { d: AppData }) {
     </section>
   );
 }
+
+/** First steps for a new user. */
+export function GettingStarted({ d }: { d: AppData }) {
+  const months = Object.values(d.months).filter((m) => m.txns.length).length;
+  const steps = [
+    { id: "txns", label: "להעלות את דף החיוב של החודש", done: months > 0, href: "#add" },
+    { id: "fixed", label: "לתאר את ההוצאות הקבועות", done: d.fixed.length > 0, href: "#plan" },
+    { id: "accounts", label: "להוסיף חשבונות וחיסכונות", done: d.accounts.length > 0, href: "#wealth" },
+    { id: "goal", label: "להגדיר יעד אחד", done: d.goals.length > 0, href: "#plan" },
+    { id: "history", label: "להוסיף גם 2–3 חודשים אחורה (להשוואה)", done: months >= 3, href: "#add" },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  if (doneCount === steps.length || months >= 3) return null;
+  const next = steps.find((s) => !s.done)!;
+  return (
+    <section className="panel line" style={{ marginBottom: 22 }}>
+      <div className="spread" style={{ marginBottom: 10 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>מתחילים</h3>
+          <p className="small muted">
+            {doneCount} מתוך {steps.length} · כל צעד מחדד את הניתוח
+          </p>
+        </div>
+        <a className="btn accent sm" href={next.href}>
+          {next.label}
+        </a>
+      </div>
+      <div className="progress" style={{ marginBottom: 12 }}>
+        <i style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+      </div>
+      <div className="close-steps">
+        {steps.map((s) => (
+          <a key={s.id} href={s.href} className={`close-step ${s.done ? "done" : ""}`}>
+            <span className="close-dot">{s.done && <Check size={13} strokeWidth={3} />}</span>
+            {s.label}
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}

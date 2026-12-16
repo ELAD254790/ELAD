@@ -296,11 +296,7 @@ export default function Capture() {
               <Copy size={13} /> {dups.length} כפילויות סוננו
             </span>
           )}
-          {result?.statementTotal ? (
-            <span className="chip plane">
-              סה״כ בדף: <Money v={result.statementTotal} />
-            </span>
-          ) : null}
+          {result?.statementTotal ? <Reconcile total={result.statementTotal} drafts={drafts} /> : null}
         </div>
 
         {result?.payslip && <PayslipCard p={result.payslip} />}
@@ -601,6 +597,23 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
         </div>
       )}
     </div>
+  );
+}
+
+/** Does what we read add up to the total printed on the statement? */
+function Reconcile({ total, drafts }: { total: number; drafts: Draft[] }) {
+  const read = drafts.reduce((a, x) => a + (x.kind === "expense" ? x.amount : x.kind === "refund" ? -x.amount : 0), 0);
+  const diff = Math.round((total - read) * 100) / 100;
+  if (Math.abs(diff) <= 1)
+    return (
+      <span className="chip good">
+        <Check size={13} /> תואם לסה״כ בדף (<Money v={total} />)
+      </span>
+    );
+  return (
+    <span className="chip warn" title="ייתכן שחסרה שורה, או שהסה״כ כולל עמלות או חיובים מחודש אחר">
+      הפרש של <Money v={Math.abs(diff)} /> מול הסה״כ בדף (<Money v={total} />)
+    </span>
   );
 }
 

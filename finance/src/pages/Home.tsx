@@ -11,7 +11,8 @@ import { CatIcon, Delta, Money, toast } from "../components/ui";
 import { MonthNav } from "../components/MonthNav";
 import { TxnRow } from "../components/TxnRow";
 import { WorthQuick } from "../components/WorthQuick";
-import { MonthClose } from "../components/MonthClose";
+import { GettingStarted, MonthClose } from "../components/MonthClose";
+import { ForecastCard } from "../components/Forecast";
 import type { Route } from "../lib/services";
 
 function cumulative(daily: number[], upto?: number) {
@@ -105,6 +106,7 @@ export default function Home() {
         <MonthNav />
       </div>
 
+      {isCurrent && <GettingStarted d={d} />}
       {isCurrent && <MonthClose d={d} />}
 
       <div className="hero">
@@ -289,6 +291,12 @@ export default function Home() {
           </div>
         </section>
       </div>
+
+      {isCurrent && parseDate(todayStr()).getDate() >= 20 && (
+        <div className="section">
+          <ForecastCard d={d} compact />
+        </div>
+      )}
 
       <section className="section">
         <div className="section-head">

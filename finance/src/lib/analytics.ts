@@ -479,12 +479,13 @@ const LIABILITY: Account["type"][] = ["loan", "mortgage", "other_debt"];
 export const isLiability = (a: Account) => LIABILITY.includes(a.type);
 
 export function netWorth(accounts: Account[]) {
-  const assets = sum(accounts.filter((a) => !isLiability(a)), (a) => a.balance);
-  const debts = sum(accounts.filter(isLiability), (a) => a.balance);
-  const liquid = sum(accounts.filter((a) => !isLiability(a) && a.liquid), (a) => a.balance);
+  const overdraft = sum(accounts.filter((a) => !isLiability(a) && a.balance < 0), (a) => -a.balance);
+  const assets = sum(accounts.filter((a) => !isLiability(a) && a.balance > 0), (a) => a.balance);
+  const debts = sum(accounts.filter(isLiability), (a) => a.balance) + overdraft;
+  const liquid = sum(accounts.filter((a) => !isLiability(a) && a.liquid && a.balance > 0), (a) => a.balance);
   const longTerm = sum(accounts.filter((a) => ["pension", "hishtalmut", "gemel"].includes(a.type)), (a) => a.balance);
   const invested = sum(accounts.filter((a) => ["brokerage", "crypto", "money_market"].includes(a.type)), (a) => a.balance);
-  return { assets, debts, net: assets - debts, liquid, longTerm, invested };
+  return { assets, debts, net: assets - debts, liquid, longTerm, invested, overdraft };
 }
 
 /** Net worth at the end of each month, from balance histories (last known value carried forward). */
@@ -622,7 +623,7 @@ export function healthScore(d: AppData, month = currentMonth()): { score: number
   const nw = netWorth(d.accounts);
   const efMonths = avgSpend > 0 ? nw.liquid / avgSpend : 0;
   const fixedRatio = fixedMonthlyTotal(d.fixed, month) / income;
-  const consumerDebt = sum(d.accounts.filter((a) => a.type === "loan" || a.type === "other_debt"), (a) => a.balance);
+  const consumerDebt = sum(d.accounts.filter((a) => a.type === "loan" || a.type === "other_debt"), (a) => a.balance) + nw.overdraft;
   const feesPaid = sum(sums, (s) => s.byCategory.fees ?? 0) / Math.max(1, sums.length);
   const investRate = avgInvest / income;
   const hasLongTerm = d.accounts.some((a) => ["pension", "hishtalmut", "gemel", "brokerage"].includes(a.type));
@@ -708,4 +709,94 @@ export function findDuplicate(t: Pick<Txn, "date" | "amount" | "merchant">, pool
     if (similar(p.merchant, t.merchant) || (p.raw && similar(p.raw, t.merchant))) return p;
   }
   return null;
+}
+
+// --------------------------------------------------------------------------- next month
+
+export interface Forecast {
+  month: string;
+  income: number;
+  fixed: number;
+  installments: number;
+  variable: number; // typical variable spending
+  savingsGoal: number;
+  left: number; // income - everything planned
+  fixedItems: { name: string; amount: number }[];
+}
+
+/** What next month looks like before it starts: income, what is already committed, and what is typical. */
+export function forecastMonth(d: AppData, month: string): Forecast {
+  const b = baseline(d, month, 3);
+  const income = Math.max(b.income, d.profile?.expectedNetIncome ?? 0);
+  const anchors = fixedAnchors(d);
+  const due = d.fixed.filter((f) => isDueIn(f, month, anchors[f.id]));
+  const fixed = sum(due, (f) => f.amount);
+  const plans = installmentPlans(d, month);
+  const installments = installmentLoad(plans, month, 1)[0]?.amount ?? 0;
+  // typical variable spend: the baseline minus what was fixed or installments then
+  const fixedAvg = fixedMonthlyTotal(d.fixed, month);
+  const variable = Math.max(0, b.spend - fixedAvg - installments);
+  const savingsGoal = income * ((d.profile?.savingsTarget ?? 15) / 100);
+  return {
+    month,
+    income,
+    fixed,
+    installments,
+    variable,
+    savingsGoal,
+    left: income - fixed - installments - variable - savingsGoal,
+    fixedItems: due.map((f) => ({ name: f.name, amount: f.amount })).sort((a, b2) => b2.amount - a.amount),
+  };
+}
+
+// --------------------------------------------------------------------------- the year
+
+export interface YearStats {
+  year: string;
+  months: string[];
+  income: number;
+  spend: number;
+  invest: number;
+  savingsRate: number;
+  byCategory: [string, number][];
+  topMerchants: { name: string; total: number; count: number; category: string }[];
+  mostVisited: { name: string; count: number; total: number } | null;
+  biggest: Txn | null;
+  bestMonth: { month: string; rate: number } | null;
+  worstMonth: { month: string; rate: number } | null;
+  txCount: number;
+  regret: number;
+  loved: number;
+  smallCoffees: number; // dining purchases under ₪40
+  deliveryCount: number;
+}
+
+export function yearStats(d: AppData, year: string): YearStats {
+  const months = monthsWithData(d).filter((m) => m.startsWith(year));
+  const txns = months.flatMap((m) => monthTxns(d, m));
+  const s = summarize(txns);
+  // a month still in progress cannot be the best or worst one
+  const sums = months.map((m) => ({ month: m, s: monthSummary(d, m) })).filter((x) => x.s.income > 0 && x.month !== currentMonth());
+  const byRate = [...sums].sort((a, b) => b.s.savingsRate - a.s.savingsRate);
+  const visits = [...s.topMerchants].sort((a, b) => b.count - a.count)[0] ?? null;
+  const expenses = txns.filter((t) => t.kind === "expense" && !t.fixedId);
+  return {
+    year,
+    months,
+    income: s.income,
+    spend: s.spend,
+    invest: s.invest,
+    savingsRate: s.income > 0 ? (s.income - s.spend) / s.income : 0,
+    byCategory: Object.entries(s.byCategory).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]),
+    topMerchants: s.topMerchants.slice(0, 10),
+    mostVisited: visits ? { name: visits.name, count: visits.count, total: visits.total } : null,
+    biggest: expenses.sort((a, b) => b.amount - a.amount)[0] ?? null,
+    bestMonth: byRate[0] ? { month: byRate[0].month, rate: byRate[0].s.savingsRate } : null,
+    worstMonth: byRate.length > 1 ? { month: byRate[byRate.length - 1].month, rate: byRate[byRate.length - 1].s.savingsRate } : null,
+    txCount: txns.length,
+    regret: sum(txns.filter((t) => t.worth === "regret"), spendValue),
+    loved: sum(txns.filter((t) => t.worth === "worth"), spendValue),
+    smallCoffees: txns.filter((t) => t.kind === "expense" && t.category === "dining" && t.amount < 40).length,
+    deliveryCount: txns.filter((t) => t.kind === "expense" && t.category === "delivery").length,
+  };
 }
