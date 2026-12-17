@@ -157,6 +157,8 @@ export interface MerchantRule {
   category: string;
   necessity?: Necessity;
   name?: string; // nicer display name
+  about?: string; // what this place is, in the person's words ("המספרה של אבי")
+  aliases?: string[]; // other spellings seen on statements
   hits: number;
   updatedAt: number;
 }
@@ -168,6 +170,19 @@ export interface Commitment {
   targetAmount?: number; // monthly spend ceiling for the category, if numeric
   month: string; // month it applies to (YYYY-MM)
   status: "open" | "kept" | "broken" | "partial";
+  createdAt: number;
+}
+
+export type ChallengeType = "no_delivery_week" | "no_spend_weekend" | "dining_cap_month" | "no_shopping_10" | "coffee_home_week" | "save_target_month" | "want_cap_week";
+
+export interface Challenge {
+  id: string;
+  type: ChallengeType;
+  start: string; // YYYY-MM-DD
+  end: string; // YYYY-MM-DD, inclusive
+  target?: number; // ceiling (cap) or amount to move (save)
+  baseline?: number; // what this window usually costs — the win is measured against it
+  quit?: boolean;
   createdAt: number;
 }
 
@@ -242,6 +257,7 @@ export interface AppData {
   budgets: Record<string, number>; // category -> monthly limit
   rules: Record<string, MerchantRule>; // normalized merchant -> rule
   commitments: Commitment[];
+  challenges: Challenge[];
   reports: Record<string, MonthReport>; // YYYY-MM -> report
   years: Record<string, YearReport>; // YYYY -> yearly review
   chat: ChatMessage[];

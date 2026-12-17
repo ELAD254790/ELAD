@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, ChartColumn, Compass, House, List, Plus, Settings as SettingsIcon, Sparkles, Target, Wallet, Eye, EyeOff, Undo2 } from "lucide-react";
+import { BookOpen, Brain, ChartColumn, Compass, House, List, Plus, Settings as SettingsIcon, Shapes, Sparkles, Target, Wallet, Eye, EyeOff, Undo2 } from "lucide-react";
 import { store, useStore } from "./lib/store";
 import { go, useRoute, type Route } from "./lib/services";
 import { Brand, Sheet, Toasts, toast } from "./components/ui";
@@ -13,25 +13,29 @@ import Wealth from "./pages/Wealth";
 import Learn from "./pages/Learn";
 import Settings from "./pages/Settings";
 import Welcome from "./pages/Welcome";
+import Categories from "./pages/Categories";
+import Memory from "./pages/Memory";
 
 const NAV: { r: Route; label: string; icon: ReactNode }[] = [
-  { r: "home", label: "סקירה", icon: <House size={20} strokeWidth={1.75} /> },
-  { r: "activity", label: "תנועות", icon: <List size={20} strokeWidth={1.75} /> },
-  { r: "insights", label: "ניתוח", icon: <ChartColumn size={20} strokeWidth={1.75} /> },
-  { r: "advisor", label: "היועץ", icon: <Sparkles size={20} strokeWidth={1.75} /> },
-  { r: "plan", label: "תכנון", icon: <Target size={20} strokeWidth={1.75} /> },
-  { r: "wealth", label: "הון והשקעות", icon: <Wallet size={20} strokeWidth={1.75} /> },
+  { r: "home", label: "סקירה", icon: <House size={20} strokeWidth={1.9} /> },
+  { r: "activity", label: "תנועות", icon: <List size={20} strokeWidth={1.9} /> },
+  { r: "advisor", label: "ביקורת ויועץ", icon: <Sparkles size={20} strokeWidth={1.9} /> },
+  { r: "categories", label: "קטגוריות", icon: <Shapes size={20} strokeWidth={1.9} /> },
+  { r: "insights", label: "ניתוח ומדדים", icon: <ChartColumn size={20} strokeWidth={1.9} /> },
+  { r: "plan", label: "תכנון ואתגרים", icon: <Target size={20} strokeWidth={1.9} /> },
+  { r: "wealth", label: "הון והשקעות", icon: <Wallet size={20} strokeWidth={1.9} /> },
 ];
 const NAV2: { r: Route; label: string; icon: ReactNode }[] = [
-  { r: "learn", label: "עקרונות", icon: <BookOpen size={20} strokeWidth={1.75} /> },
-  { r: "settings", label: "הגדרות", icon: <SettingsIcon size={20} strokeWidth={1.75} /> },
+  { r: "memory", label: "הזיכרון", icon: <Brain size={20} strokeWidth={1.9} /> },
+  { r: "learn", label: "עקרונות", icon: <BookOpen size={20} strokeWidth={1.9} /> },
+  { r: "settings", label: "הגדרות והורדה", icon: <SettingsIcon size={20} strokeWidth={1.9} /> },
 ];
 const TABS: { r: Route; label: string; icon: ReactNode }[] = [
-  { r: "home", label: "סקירה", icon: <House size={22} strokeWidth={1.75} /> },
-  { r: "activity", label: "תנועות", icon: <List size={22} strokeWidth={1.75} /> },
-  { r: "add", label: "הוספה", icon: <Plus size={26} strokeWidth={2.25} /> },
-  { r: "advisor", label: "היועץ", icon: <Sparkles size={22} strokeWidth={1.75} /> },
-  { r: "plan", label: "עוד", icon: <Compass size={22} strokeWidth={1.75} /> },
+  { r: "home", label: "סקירה", icon: <House size={22} strokeWidth={1.9} /> },
+  { r: "activity", label: "תנועות", icon: <List size={22} strokeWidth={1.9} /> },
+  { r: "add", label: "הוספה", icon: <Plus size={28} strokeWidth={2.4} /> },
+  { r: "advisor", label: "ביקורת", icon: <Sparkles size={22} strokeWidth={1.9} /> },
+  { r: "plan", label: "עוד", icon: <Compass size={22} strokeWidth={1.9} /> },
 ];
 
 function Page({ route }: { route: Route }) {
@@ -52,6 +56,10 @@ function Page({ route }: { route: Route }) {
       return <Learn />;
     case "settings":
       return <Settings />;
+    case "categories":
+      return <Categories />;
+    case "memory":
+      return <Memory />;
     default:
       return <Home />;
   }
@@ -112,7 +120,7 @@ export default function App() {
           מצפן
         </div>
         <a href="#add" className="btn accent block rail-add">
-          <Plus size={18} strokeWidth={2.5} /> הוספת הוצאות
+          <Plus size={18} strokeWidth={2.6} /> הוספת הוצאות
         </a>
         {nav(NAV)}
         <div className="nav-sep" />
@@ -169,7 +177,7 @@ export default function App() {
               <span className="tab-add">{t.icon}</span>
             </a>
           ) : t.r === "plan" ? (
-            <button key={t.r} className="tab" onClick={() => setMore(true)} aria-current={["plan", "wealth", "learn", "insights", "settings"].includes(route) ? "page" : undefined}>
+            <button key={t.r} className="tab" onClick={() => setMore(true)} aria-current={["plan", "wealth", "learn", "insights", "settings", "categories", "memory"].includes(route) ? "page" : undefined}>
               {t.icon}
               {t.label}
             </button>

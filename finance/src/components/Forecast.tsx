@@ -40,7 +40,7 @@ export function ForecastCard({ d, month = addMonths(currentMonth(), 1), compact 
                 className="bar-fill"
                 style={{
                   width: `${(Math.abs(r.v) / max) * 100}%`,
-                  background: r.tone === "in" ? "var(--ink)" : r.tone === "save" ? "var(--save)" : "var(--want)",
+                  background: r.tone === "in" ? "var(--chart)" : r.tone === "save" ? "var(--save)" : "var(--want)",
                 }}
               />
             </div>

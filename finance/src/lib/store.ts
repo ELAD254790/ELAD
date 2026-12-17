@@ -3,6 +3,7 @@ import type {
   Account,
   AppData,
   ChatMessage,
+  Challenge,
   Commitment,
   FixedExpense,
   Goal,
@@ -36,6 +37,7 @@ export function emptyData(): AppData {
     budgets: {},
     rules: {},
     commitments: [],
+    challenges: [],
     reports: {},
     years: {},
     chat: [],
@@ -67,6 +69,7 @@ export function docsToData(docs: Docs): AppData {
     else if (id === "budgets") d.budgets = (b.byCategory as Record<string, number>) ?? {};
     else if (id === "rules") d.rules = (b.merchants as Record<string, MerchantRule>) ?? {};
     else if (id === "commitments") d.commitments = (b.items as Commitment[]) ?? [];
+    else if (id === "challenges") d.challenges = (b.items as Challenge[]) ?? [];
     else if (id === "chat") d.chat = (b.messages as ChatMessage[]) ?? [];
     else if (id.startsWith("m-")) {
       const m = b as unknown as MonthDoc;
@@ -98,6 +101,7 @@ export function dataToDocs(d: AppData): Docs {
   docs.budgets = { byCategory: d.budgets };
   docs.rules = { merchants: d.rules };
   docs.commitments = { items: d.commitments };
+  docs.challenges = { items: d.challenges };
   docs.chat = { messages: d.chat };
   for (const m of Object.values(d.months)) docs[`m-${m.month}`] = m as unknown as DocBody;
   for (const r of Object.values(d.reports)) docs[`r-${r.month}`] = r as unknown as DocBody;
@@ -313,7 +317,7 @@ class Store {
   // ------------------------------------------------------------ learning
 
   /** Remember how a merchant should be categorised, from the person's own choices. */
-  learn(pairs: { merchant: string; category: string; necessity?: Txn["necessity"] }[]) {
+  learn(pairs: { merchant: string; category: string; necessity?: Txn["necessity"]; about?: string }[]) {
     if (!pairs.length) return;
     const rules = { ...this.state.data.rules };
     let changed = false;
@@ -324,10 +328,11 @@ class Store {
       const generic = guessCategory(p.merchant);
       if ((generic === "transfers" || generic === "cash") && p.category !== generic) continue;
       const prev = rules[key];
+      const about = p.about?.trim() || prev?.about;
       if (prev && prev.category === p.category && prev.necessity === p.necessity) {
-        rules[key] = { ...prev, hits: prev.hits + 1, updatedAt: Date.now() };
+        rules[key] = { ...prev, hits: prev.hits + 1, updatedAt: Date.now(), ...(about ? { about } : {}) };
       } else {
-        rules[key] = { category: p.category, necessity: p.necessity, hits: 1, updatedAt: Date.now() };
+        rules[key] = { category: p.category, necessity: p.necessity, hits: (prev?.hits ?? 0) + 1, updatedAt: Date.now(), ...(about ? { about } : {}) };
       }
       changed = true;
     }
@@ -340,6 +345,14 @@ class Store {
         .forEach((k) => delete rules[k]);
     }
     if (changed) return this.writeDocs([["rules", { merchants: rules }]]);
+  }
+
+  /** Edit one remembered merchant directly (from the memory page). */
+  setRule(key: string, rule: MerchantRule | null) {
+    const rules = { ...this.state.data.rules };
+    if (rule) rules[key] = { ...rule, updatedAt: Date.now() };
+    else delete rules[key];
+    return this.writeDocs([["rules", { merchants: rules }]], rule ? "עדכון זיכרון" : "מחיקה מהזיכרון");
   }
 
   forgetRule(key: string) {
@@ -362,6 +375,10 @@ class Store {
   saveBudgets(byCategory: Record<string, number>) {
     return this.writeDocs([["budgets", { byCategory }]], "עדכון תקציב");
   }
+  saveChallenges(items: Challenge[]) {
+    return this.writeDocs([["challenges", { items }]], "עדכון אתגרים");
+  }
+
   saveCommitments(items: Commitment[]) {
     return this.writeDocs([["commitments", { items }]], "עדכון התחייבויות");
   }

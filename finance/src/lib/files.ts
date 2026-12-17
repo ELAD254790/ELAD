@@ -1,5 +1,6 @@
 /* Turning statement files (PDF, Excel, CSV) into what Claude reads: page images and plain text.
  * Libraries load only when such a file is dropped. */
+import { setupPdfWorker } from "./pdfWorker";
 
 export interface PreparedFile {
   name: string;
@@ -24,12 +25,8 @@ export function fileKind(f: File): PreparedFile["kind"] | null {
 
 let pdfjsReady: Promise<typeof import("pdfjs-dist")> | null = null;
 function loadPdfjs() {
-  pdfjsReady ??= import("pdfjs-dist").then((pdfjs) => {
-    try {
-      pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url), { type: "module" });
-    } catch {
-      /* falls back to the main thread */
-    }
+  pdfjsReady ??= import("pdfjs-dist").then(async (pdfjs) => {
+    await setupPdfWorker(pdfjs);
     return pdfjs;
   });
   return pdfjsReady;

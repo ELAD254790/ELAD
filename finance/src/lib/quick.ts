@@ -1,6 +1,7 @@
 /* Instant, offline parsing of one simple expense typed in a line: "45 פלאפל", "דלק 230 אתמול". */
 import type { AppData, Txn } from "./types";
-import { CAT, guessCategory, normalizeMerchant } from "./categories";
+import { CAT, guessCategory } from "./categories";
+import { findRule } from "./memory";
 import { todayStr, uid } from "./format";
 
 export type QuickResult = { kind: "txn"; txn: Txn } | { kind: "ai" } | { kind: "none" };
@@ -34,7 +35,7 @@ export function parseQuick(text: string, d: AppData, now = new Date()): QuickRes
     .trim()
     .replace(/^(על|ב-?|ל-?)\s*/, "");
   if (!merchant) return { kind: "none" };
-  const rule = d.rules[normalizeMerchant(merchant)];
+  const rule = findRule(d, merchant)?.rule;
   const category = rule?.category ?? guessCategory(merchant) ?? "other";
   const isIncome = CAT[category]?.kind === "income";
   return {

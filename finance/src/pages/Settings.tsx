@@ -7,6 +7,7 @@ import type { Profile, Tone } from "../lib/types";
 import { catLabel, CATEGORIES } from "../lib/categories";
 import { Field, NumInput, Seg, Sheet, Switch, toast } from "../components/ui";
 import { TONE_INFO } from "./Welcome";
+import { AppDownload } from "../components/AppDownload";
 
 export default function Settings() {
   const s = useStore();
@@ -27,11 +28,15 @@ export default function Settings() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>הגדרות</h1>
+          <h1>הגדרות והורדה</h1>
           <p>
             {txCount} תנועות · {Object.keys(d.months).length} חודשים · {d.fixed.length} קבועות · {rules.length} חוקי סיווג
           </p>
         </div>
+      </div>
+
+      <div style={{ marginBottom: 24 }}>
+        <AppDownload install={<DesktopInstall />} />
       </div>
 
       <div className="cols">
@@ -147,7 +152,6 @@ export default function Settings() {
             </Field>
           )}
 
-          <DesktopInstall />
 
           <div className="section-head" style={{ marginTop: 16 }}>
             <h2>גיבוי</h2>

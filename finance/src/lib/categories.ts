@@ -51,6 +51,49 @@ export const CATEGORIES: Category[] = [
 
 export const CAT: Record<string, Category> = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 
+/** One color per category, used for badges, bars and the donut. */
+export const CAT_COLOR: Record<string, string> = {
+  housing: "#5b7cfa",
+  utilities: "#f5a623",
+  telecom: "#1fb5c9",
+  groceries: "#22b573",
+  dining: "#ff7a59",
+  delivery: "#ff4d6d",
+  transport: "#3d8bff",
+  health: "#e64980",
+  insurance: "#7c5cff",
+  subscriptions: "#c04bd8",
+  fitness: "#10b39a",
+  shopping: "#f76707",
+  clothing: "#f06595",
+  home: "#b07d4f",
+  entertainment: "#f2b705",
+  travel: "#12a5c4",
+  education: "#4c6ef5",
+  personal_care: "#d77be6",
+  gifts: "#ff8787",
+  kids: "#5fb4f5",
+  pets: "#a97142",
+  fees: "#fa5252",
+  debt: "#c92a2a",
+  taxes: "#7f8c8d",
+  cash: "#7cc41f",
+  transfers: "#94a3a0",
+  other: "#94a3a0",
+  invest: "#2f9e44",
+  salary: "#2f9e44",
+  side_income: "#37b24d",
+  benefits: "#40c057",
+  investment_income: "#2f9e44",
+  gift_income: "#69db7c",
+  other_income: "#51cf66",
+  internal: "#94a3a0",
+};
+
+export function catColor(id: string | undefined): string {
+  return (id && CAT_COLOR[id]) || "#94a3a0";
+}
+
 export const EXPENSE_CATS = CATEGORIES.filter((c) => c.kind === "expense");
 export const INCOME_CATS = CATEGORIES.filter((c) => c.kind === "income");
 
@@ -82,6 +125,33 @@ export function normalizeMerchant(s: string): string {
     .replace(/[^\p{L}\p{N}\s&]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Hebrew ⇄ English spellings of businesses that appear both ways on Israeli statements. */
+const BRAND_PAIRS: [string, string][] = [
+  ["וולט", "wolt"], ["תן ביס", "10bis"], ["תן ביס", "ten bis"], ["סיבוס", "cibus"], ["נטפליקס", "netflix"], ["ספוטיפיי", "spotify"],
+  ["אמזון", "amazon"], ["עלי אקספרס", "aliexpress"], ["אליאקספרס", "aliexpress"], ["גוגל", "google"], ["אפל", "apple"], ["יוטיוב", "youtube"],
+  ["דיסני", "disney"], ["שיין", "shein"], ["טמו", "temu"], ["איקאה", "ikea"], ["זארה", "zara"], ["מקדונלדס", "mcdonalds"], ["ארומה", "aroma"],
+  ["קסטרו", "castro"], ["שופרסל", "shufersal"], ["רמי לוי", "rami levy"], ["יוחננוף", "yochananof"], ["ויקטורי", "victory"], ["סופר פארם", "super pharm"],
+  ["דלק", "delek"], ["פז", "paz"], ["סונול", "sonol"], ["גט", "gett"], ["יאנגו", "yango"], ["אובר", "uber"], ["פייבוקס", "paybox"], ["ביט", "bit"],
+  ["פרטנר", "partner"], ["סלקום", "cellcom"], ["פלאפון", "pelephone"], ["הוט", "hot"], ["יס", "yes"], ["בזק", "bezeq"], ["אגד", "egged"],
+  ["פנגו", "pango"], ["סלופארק", "cellopark"], ["מוביט", "moovit"], ["אייבורי", "ivory"], ["באג", "bug"], ["מקס", "max"], ["ישראכרט", "isracard"],
+  ["קפה קפה", "cafe cafe"], ["לנדוור", "landwer"], ["דומינוס", "dominos"], ["פיצה האט", "pizza hut"], ["בורגר קינג", "burger king"], ["קרפור", "carrefour"],
+  ["הולמס פלייס", "holmes place"], ["צ'אט ג'יפיטי", "chatgpt"], ["אופן איי איי", "openai"], ["קלוד", "claude"], ["אנתרופיק", "anthropic"],
+];
+
+/** The name and its other-language spellings, normalized — so "וולט" finds "WOLT" and back. */
+export function brandForms(s: string): string[] {
+  const n = normalizeMerchant(s);
+  if (!n) return [];
+  const out = new Set([n]);
+  const padded = ` ${n} `;
+  for (const [he, en] of BRAND_PAIRS) {
+    const h = normalizeMerchant(he), e = normalizeMerchant(en);
+    if (padded.includes(` ${h} `) || (h.length > 3 && n.includes(h))) out.add(n.replace(h, e));
+    if (padded.includes(` ${e} `) || (e.length > 3 && n.includes(e))) out.add(n.replace(e, h));
+  }
+  return [...out];
 }
 
 /** Local best guess, used before/without AI and to sanity-check it. */

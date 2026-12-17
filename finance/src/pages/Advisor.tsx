@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, Sparkles, RotateCcw, Mic, Check, X, Trash2, ShoppingBag, MessageCircle, FileText, CalendarDays } from "lucide-react";
+import { Send, Sparkles, RotateCcw, Mic, Check, X, Trash2, ShoppingBag, MessageCircle, FileText, CalendarDays, Gavel } from "lucide-react";
 import { YearReview } from "../components/YearReview";
+import { CritiqueView } from "../components/CritiqueView";
 import { Rich } from "../components/Rich";
 import { store, useData } from "../lib/store";
 import { takeIntent, useAI, useDictation, useMonth } from "../lib/services";
@@ -15,33 +16,35 @@ import { Ring } from "../charts/charts";
 import { MonthNav } from "../components/MonthNav";
 import { TONE_INFO } from "./Welcome";
 
-type Tab = "report" | "chat" | "buy" | "year";
+type Tab = "critique" | "report" | "chat" | "buy" | "year";
 
 export default function Advisor() {
   const [ask] = useState(() => {
     const i = takeIntent();
     return i?.type === "ask" ? i.text : null;
   });
-  const [tab, setTab] = useState<Tab>(ask ? "chat" : "report");
+  const [tab, setTab] = useState<Tab>(ask ? "chat" : "critique");
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>היועץ</h1>
-          <p>ביקורת כנה, תשובות עם המספרים שלך, והחלטות קנייה בלי רגשות אשם.</p>
+          <h1>ביקורת ויועץ</h1>
+          <p>מה חייב לרדת, מה כדאי לצמצם, ממה אפשר לוותר — ועל מה לא לוותר. עם ההסבר המלא לכל דבר.</p>
         </div>
         <Seg<Tab>
           value={tab}
           onChange={setTab}
           label="מצב"
           options={[
-            { v: "report", l: <span className="row" style={{ gap: 6 }}><FileText size={16} />דוח חודשי</span> },
+            { v: "critique", l: <span className="row" style={{ gap: 6 }}><Gavel size={16} />ביקורת</span> },
+            { v: "report", l: <span className="row" style={{ gap: 6 }}><FileText size={16} />דוח Claude</span> },
             { v: "chat", l: <span className="row" style={{ gap: 6 }}><MessageCircle size={16} />שאל</span> },
             { v: "buy", l: <span className="row" style={{ gap: 6 }}><ShoppingBag size={16} />לקנות?</span> },
             { v: "year", l: <span className="row" style={{ gap: 6 }}><CalendarDays size={16} />השנה שלי</span> },
           ]}
         />
       </div>
+      {tab === "critique" && <CritiqueView onDeeper={() => setTab("report")} />}
       {tab === "report" && <Report />}
       {tab === "chat" && <Chat initial={ask} />}
       {tab === "buy" && <Buy />}

@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build --config vite.offline.config.ts && vite build && node scripts/bundle-download.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "build:web": "tsc -b && vite build",
+    "build:offline": "vite build --config vite.offline.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

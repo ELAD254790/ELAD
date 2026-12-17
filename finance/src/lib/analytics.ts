@@ -1,7 +1,7 @@
 /* Deterministic money maths: everything here is instant and needs no AI. */
 import type { Account, AppData, Commitment, FixedExpense, Txn } from "./types";
 import { CAT, normalizeMerchant } from "./categories";
-import { addMonths, daysInMonth, monthOf, parseDate, sum, todayStr, currentMonth } from "./format";
+import { addMonths, daysInMonth, monthDiff, monthOf, pad, parseDate, sum, todayStr, currentMonth } from "./format";
 
 // --------------------------------------------------------------------------- basics
 
@@ -799,4 +799,107 @@ export function yearStats(d: AppData, year: string): YearStats {
     smallCoffees: txns.filter((t) => t.kind === "expense" && t.category === "dining" && t.amount < 40).length,
     deliveryCount: txns.filter((t) => t.kind === "expense" && t.category === "delivery").length,
   };
+}
+
+// --------------------------------------------------------------------------- status over time
+
+export interface OverUnderPoint {
+  ratio: number; // + = over plan, − = under plan
+  amount: number; // ₪ over (+) or under (−)
+  allowed: number; // what the plan allowed for spending
+  partial: boolean; // month still running: judged by pace
+}
+
+/** How far a month's spending is from the plan (income minus the savings goal). */
+export function overUnder(d: AppData, month: string, today = todayStr()): OverUnderPoint | null {
+  const s = monthSummary(d, month);
+  if (!s.count) return null;
+  const income = Math.max(s.income, d.profile?.expectedNetIncome ?? 0);
+  if (income <= 0) return null;
+  const target = (d.profile?.savingsTarget ?? 15) / 100;
+  const allowed = income * (1 - target);
+  if (monthOf(today) === month) {
+    const st = safeToSpend(d, month, today);
+    if (st.pace <= 0) return { ratio: 0, amount: 0, allowed, partial: true };
+    const dayFrac = parseDate(today).getDate() / daysInMonth(month);
+    return { ratio: st.pace - 1, amount: (st.pace - 1) * st.planVariable * dayFrac, allowed, partial: true };
+  }
+  return { ratio: (s.spend - allowed) / allowed, amount: s.spend - allowed, allowed, partial: false };
+}
+
+export type StatusLevel = "ok" | "edge" | "over";
+export function statusOf(ratio: number): StatusLevel {
+  return ratio <= -0.03 ? "ok" : ratio <= 0.08 ? "edge" : "over";
+}
+
+/** The health score month by month (each month judged on the three months up to it). */
+export function indexSeries(d: AppData, months: string[]): { month: string; score: number | null }[] {
+  const have = new Set(monthsWithData(d));
+  return months.map((m) => ({ month: m, score: have.has(m) ? healthScore(d, m).score : null }));
+}
+
+// --------------------------------------------------------------------------- upcoming bills
+
+export interface UpcomingItem {
+  date: string; // YYYY-MM-DD
+  name: string;
+  amount: number;
+  kind: "fixed" | "installment" | "income";
+  category: string;
+  note?: string;
+}
+
+/** What is about to be charged (and paid in) in the next `days` days: fixed bills, installments, payday. */
+export function upcomingBills(d: AppData, today = todayStr(), days = 30): UpcomingItem[] {
+  const end = (() => {
+    const x = parseDate(today);
+    x.setDate(x.getDate() + days);
+    return todayStr(x);
+  })();
+  const cur = monthOf(today);
+  const months = [cur, addMonths(cur, 1)];
+  const anchors = fixedAnchors(d);
+  const at = (m: string, day: number) => `${m}-${pad(Math.min(day, daysInMonth(m)))}`;
+  const out: UpcomingItem[] = [];
+  const paidNow = new Map(fixedStatus(d, cur).map((s) => [s.fixed.id, s.paid > 0]));
+  for (const f of d.fixed) {
+    if (!f.active) continue;
+    // the charge day: as set, else as last seen on a statement
+    let day = f.day;
+    if (!day) {
+      const seen = allTxns(d).filter((t) => matchesFixed(t, f)).sort((a, b) => b.date.localeCompare(a.date))[0];
+      if (seen) day = parseDate(seen.date).getDate();
+    }
+    if (!day) continue;
+    for (const m of months) {
+      if (!isDueIn(f, m, anchors[f.id])) continue;
+      if (m === cur && paidNow.get(f.id)) continue;
+      const date = at(m, day);
+      if (date < today || date > end) continue;
+      out.push({ date, name: f.name, amount: f.amount, kind: "fixed", category: f.category, note: f.frequency !== "monthly" ? "לא כל חודש" : undefined });
+    }
+  }
+  for (const p of installmentPlans(d)) {
+    if (p.remaining <= 0) continue;
+    const last = allTxns(d).find((t) => t.installment && normalizeMerchant(t.merchant) === normalizeMerchant(p.merchant) && monthOf(t.date) === p.lastMonth);
+    const day = last ? parseDate(last.date).getDate() : 2;
+    for (const m of months) {
+      if (m <= p.lastMonth || m > p.endMonth) continue;
+      const date = at(m, day);
+      if (date < today || date > end) continue;
+      const n = p.index + (monthDiff(p.lastMonth, m));
+      out.push({ date, name: p.merchant, amount: p.amount, kind: "installment", category: last?.category ?? "shopping", note: `תשלום ${n} מתוך ${p.total}` });
+    }
+  }
+  const payday = d.profile?.payday;
+  const income = d.profile?.expectedNetIncome;
+  if (payday && income) {
+    for (const m of months) {
+      const date = at(m, payday);
+      if (date >= today && date <= end && !monthTxns(d, m).some((t) => t.kind === "income" && t.category === "salary")) {
+        out.push({ date, name: "משכורת", amount: income, kind: "income", category: "salary" });
+      }
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 }

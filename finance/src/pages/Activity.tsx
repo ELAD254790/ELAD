@@ -1,25 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, Search, Trash2, Tags, X, Sparkles } from "lucide-react";
+import { ChevronDown, Download, Search, Shapes, Trash2, Tags, X, Sparkles } from "lucide-react";
 import { useAI } from "../lib/services";
 import { suggestCategories, type CatSuggestion } from "../lib/ai";
 import type { AIError } from "../lib/platform";
 import { store, useData } from "../lib/store";
 import { go, setIntent, takeIntent, useMonth } from "../lib/services";
 import { allTxns, spendValue } from "../lib/analytics";
-import { CATEGORIES, catLabel, CAT, normalizeMerchant } from "../lib/categories";
+import { brandForms, CATEGORIES, catLabel, CAT, normalizeMerchant } from "../lib/categories";
 import { dayLabel, ils, monthName, monthOf } from "../lib/format";
 import { saveFile } from "../lib/platform";
 import type { Txn, TxnKind } from "../lib/types";
 import { TxnRow } from "../components/TxnRow";
 import { TxnEditor, KIND_LABEL } from "../components/TxnEditor";
 import { MonthNav } from "../components/MonthNav";
-import { Money, Sheet, toast } from "../components/ui";
+import { CatBadge, Money, Sheet, toast } from "../components/ui";
+import { CategoryPicker, searchCategories } from "../components/CategoryPicker";
+import { merchantIndex } from "../lib/memory";
 
 export default function Activity() {
   const d = useData();
   const [month] = useMonth();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
+  const [pickCat, setPickCat] = useState(false);
   const [kind, setKind] = useState<TxnKind | "">("");
   const [scope, setScope] = useState<"month" | "all">("month");
   const [day, setDay] = useState("");
@@ -46,6 +49,7 @@ export default function Activity() {
 
   const list = useMemo(() => {
     const needle = normalizeMerchant(q);
+    const forms = brandForms(q);
     return allTxns(d).filter((t) => {
       if (scope === "month" && monthOf(t.date) !== month) return false;
       if (day && t.date !== day) return false;
@@ -54,12 +58,14 @@ export default function Activity() {
       if (tag && !(t.tags ?? []).includes(tag)) return false;
       if (needle) {
         const hay = normalizeMerchant(`${t.merchant} ${t.note ?? ""} ${t.raw ?? ""} ${catLabel(t.category)}`);
-        if (!hay.includes(needle) && !String(t.amount).includes(q.trim())) return false;
+        if (!forms.some((f) => hay.includes(f)) && !String(t.amount).includes(q.trim())) return false;
       }
       return true;
     });
   }, [d, q, cat, kind, scope, month, day, tag]);
   const tags = useMemo(() => [...new Set(allTxns(d).flatMap((t) => t.tags ?? []))].sort(), [d]);
+  const merchants = useMemo(() => merchantIndex(d, allTxns(d)), [d]);
+  const catHits = useMemo(() => (q.trim().length >= 2 && !cat ? searchCategories(q, CATEGORIES, merchants).slice(0, 4) : []), [q, cat, merchants]);
 
   const groups = useMemo(() => {
     const g = new Map<string, Txn[]>();
@@ -123,16 +129,29 @@ export default function Activity() {
       <div className="row wrap" style={{ marginBottom: 14 }}>
         <div style={{ position: "relative", flex: "1 1 240px" }}>
           <Search size={18} style={{ position: "absolute", insetInlineStart: 12, top: 14, color: "var(--muted)" }} />
-          <input id="act-q" className="input" style={{ paddingInlineStart: 38 }} placeholder="חיפוש: בית עסק, הערה, סכום" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input id="act-q" className="input" style={{ paddingInlineStart: 38 }} placeholder="חיפוש: בית עסק, קטגוריה, הערה, סכום" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <select id="act-cat" className="select" style={{ width: "auto", flex: "0 1 190px" }} value={cat} onChange={(e) => setCat(e.target.value)} aria-label="קטגוריה">
-          <option value="">כל הקטגוריות</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
+        <button id="act-cat" type="button" className="cat-btn" style={{ flex: "0 1 auto" }} onClick={() => setPickCat(true)} aria-label="סינון לפי קטגוריה">
+          {cat ? <CatBadge id={cat} small /> : <Shapes size={17} />}
+          <span>{cat ? catLabel(cat) : "כל הקטגוריות"}</span>
+          <ChevronDown size={15} />
+        </button>
+        {pickCat && (
+          <CategoryPicker
+            everything
+            title="סינון לפי קטגוריה"
+            value={cat}
+            onClose={() => setPickCat(false)}
+            onClear={() => {
+              setCat("");
+              setPickCat(false);
+            }}
+            onPick={(c) => {
+              setCat(c);
+              setPickCat(false);
+            }}
+          />
+        )}
         <select id="act-kind" className="select" style={{ width: "auto", flex: "0 1 150px" }} value={kind} onChange={(e) => setKind(e.target.value as TxnKind | "")} aria-label="סוג">
           <option value="">כל הסוגים</option>
           {(Object.keys(KIND_LABEL) as TxnKind[]).map((k) => (
@@ -167,6 +186,23 @@ export default function Activity() {
           <Download size={18} /> CSV
         </button>
       </div>
+      {catHits.length > 0 && (
+        <div className="row wrap cat-hits" style={{ marginBottom: 10, gap: 6 }}>
+          <span className="small muted">קטגוריות שמתאימות:</span>
+          {catHits.map((c) => (
+            <button
+              key={c.id}
+              className="chip"
+              onClick={() => {
+                setCat(c.id);
+                setQ("");
+              }}
+            >
+              <CatBadge id={c.id} small /> {c.label}
+            </button>
+          ))}
+        </div>
+      )}
       {tags.length > 0 && (
         <div className="row wrap" style={{ marginBottom: 10, gap: 6 }}>
           {tags.map((tg) => (

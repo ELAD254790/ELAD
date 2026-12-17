@@ -38,6 +38,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ils } from "../lib/format";
+import { catColor } from "../lib/categories";
 
 const CAT_ICONS: Record<string, LucideIcon> = {
   housing: House,
@@ -79,7 +80,16 @@ const CAT_ICONS: Record<string, LucideIcon> = {
 
 export function CatIcon({ id, size = 18 }: { id: string; size?: number }) {
   const I = CAT_ICONS[id] ?? CircleDashed;
-  return <I size={size} strokeWidth={1.75} aria-hidden />;
+  return <I size={size} strokeWidth={1.9} aria-hidden />;
+}
+
+/** The category's icon on its own color. */
+export function CatBadge({ id, small }: { id: string; small?: boolean }) {
+  return (
+    <span className={`cat-badge ${small ? "sm" : ""}`} style={{ ["--c" as string]: catColor(id) }}>
+      <CatIcon id={id} size={small ? 15 : 19} />
+    </span>
+  );
 }
 
 export function Money({ v, cents, sign, className = "" }: { v: number; cents?: boolean; sign?: boolean; className?: string }) {
@@ -236,10 +246,10 @@ export function Brand({ size = 30 }: { size?: number }) {
   // A compass rose drawn as a square monogram.
   return (
     <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="6" fill="currentColor" />
-      <path d="M16 5 L19.2 16 L16 27 L12.8 16 Z" fill="var(--brand-needle, var(--bg))" />
-      <path d="M16 5 L19.2 16 L12.8 16 Z" fill="#ffe600" />
-      <circle cx="16" cy="16" r="1.8" fill="currentColor" />
+      <rect width="32" height="32" rx="9" fill="var(--brand-tile, #0d3a2d)" />
+      <path d="M16 5 L19.2 16 L16 27 L12.8 16 Z" fill="var(--brand-needle, #ffffff)" />
+      <path d="M16 5 L19.2 16 L12.8 16 Z" fill="var(--brand-tip, #bdf563)" />
+      <circle cx="16" cy="16" r="1.8" fill="var(--brand-tile, #0d3a2d)" />
     </svg>
   );
 }

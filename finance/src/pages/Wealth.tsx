@@ -132,7 +132,7 @@ export default function Wealth() {
               <span className="small muted">{base.spend ? `${ef.toFixed(1)} חודשי הוצאה` : "צריך חודש של הוצאות"}</span>
             </div>
             <div className="progress" style={{ height: 14 }}>
-              <i style={{ width: `${Math.min(100, (ef / 6) * 100)}%`, background: ef < 3 ? "var(--bad)" : "var(--ink)" }} />
+              <i style={{ width: `${Math.min(100, (ef / 6) * 100)}%`, background: ef < 3 ? "var(--bad)" : "var(--chart)" }} />
             </div>
             <div className="spread small muted" style={{ marginTop: 6 }}>
               <span>0</span>

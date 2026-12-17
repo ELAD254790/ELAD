@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers, FileText, Sheet as SheetIcon } from "lucide-react";
+import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers, FileText, Sheet as SheetIcon, HelpCircle } from "lucide-react";
 import { ACCEPT, chunkText, fileKind, normalizeImage, preparePdf, prepareSheet, type PreparedFile } from "../lib/files";
 import { store, useData } from "../lib/store";
 import { useAI, useDictation, takeIntent } from "../lib/services";
 import { extract, draftToTxn, planJobs, type ExtractResult } from "../lib/ai";
 import { AIError, aiMessage, hotRestore, hotSnapshot } from "../lib/platform";
 import type { Draft, Payslip, Txn } from "../lib/types";
-import { catLabel, catsForKind, CAT, guessCategory, normalizeMerchant } from "../lib/categories";
-import { CatIcon, Money, toast, Empty } from "../components/ui";
+import { catLabel, CAT, CATEGORIES, guessCategory, normalizeMerchant } from "../lib/categories";
+import { isKnown } from "../lib/memory";
+import { CatButton, searchCategories } from "../components/CategoryPicker";
+import { CatBadge, CatIcon, Money, toast, Empty } from "../components/ui";
 import { TxnEditor, KIND_LABEL } from "../components/TxnEditor";
 import { ils, shortDate, todayStr, uid, monthOf, monthName, currentMonth } from "../lib/format";
 import { safeToSpend } from "../lib/analytics";
@@ -45,6 +47,8 @@ export default function Capture() {
   const [saved, setSaved] = useState<Txn[]>([]);
   const [manual, setManual] = useState(false);
   const [view, setView] = useState<"all" | "check" | "dups">("all");
+  const [abouts, setAbouts] = useState<Record<string, string>>({});
+  const [answered, setAnswered] = useState<Record<string, boolean>>({});
   const ctl = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const urls = useMemo(() => files.map((f) => (fileKind(f) === "image" ? URL.createObjectURL(f) : "")), [files]);
@@ -202,7 +206,7 @@ export default function Capture() {
     const src: Txn["source"] = files.length ? "screenshot" : "text";
     const txns = include.map((x) => draftToTxn(x, src, batch));
     if (txns.length) await store.upsertTxns(txns, `הוספת ${txns.length} תנועות`);
-    await store.learn(include.filter((x) => x.kind === "expense" || x.kind === "refund").map((x) => ({ merchant: x.merchant, category: x.category, necessity: x.necessity })));
+    await store.learn(include.filter((x) => x.kind === "expense" || x.kind === "refund").map((x) => ({ merchant: x.merchant, category: x.category, necessity: x.necessity, about: abouts[normalizeMerchant(x.merchant)] })));
     if (result?.payslip) {
       const m = txns.find((t) => t.kind === "income" && t.category === "salary")?.date ?? todayStr();
       await store.savePayslip(monthOf(m), result.payslip);
@@ -321,6 +325,17 @@ export default function Capture() {
           {result?.statementTotal ? <Reconcile total={result.statementTotal} drafts={drafts} /> : null}
         </div>
 
+        <AskUnknown
+          drafts={drafts}
+          answered={answered}
+          abouts={abouts}
+          onAnswer={(x, category, about) => {
+            const key = normalizeMerchant(x.merchant);
+            setDrafts((list) => list.map((y) => (normalizeMerchant(y.merchant) === key ? { ...y, category, necessity: CAT[category]?.necessity, confidence: 1, question: null } : y)));
+            if (about !== undefined) setAbouts((a) => ({ ...a, [key]: about }));
+            setAnswered((a) => ({ ...a, [key]: true }));
+          }}
+        />
         {result?.payslip && <PayslipCard p={result.payslip} />}
         {result?.balances?.length ? <BalancesCard balances={result.balances} /> : null}
 
@@ -563,6 +578,8 @@ export default function Capture() {
 }
 
 function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => void; onEdit: () => void; onPatch: (p: Partial<Draft>) => void }) {
+  const d = useData();
+  const known = (x.kind === "expense" || x.kind === "refund") && isKnown(d, x.merchant);
   const low = (x.confidence ?? 1) < 0.7;
   const [answer, setAnswer] = useState("");
   const sign = x.kind === "income" || x.kind === "refund" ? 1 : -1;
@@ -596,7 +613,7 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
           ))}
           {x.share !== undefined && x.share < 1 && <span className="chip">החלק שלי {Math.round(x.share * 100)}%</span>}
           {x.fixedMatch && <span className="chip">קבועה</span>}
-          {x.learned && <span className="chip good">לפי חוק שלך</span>}
+          {x.learned ? <span className="chip good">מהזיכרון</span> : known ? <span className="chip good">מוכר</span> : null}
           {x.duplicateOf && <span className="chip warn">כבר קיים</span>}
           {low && <span className="chip warn">לא בטוח</span>}
           {x.note && <span className="small muted">· {x.note}</span>}
@@ -605,19 +622,9 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
       <div style={{ textAlign: "end" }}>
         <Money v={sign * x.amount} className={sign > 0 ? "good" : ""} />
         <div>
-          <select
-            aria-label="קטגוריה"
-            className="select"
-            style={{ minHeight: 34, padding: "4px 8px", fontSize: 13.5, marginTop: 4, width: "auto" }}
-            value={x.category}
-            onChange={(e) => onPatch({ category: e.target.value, necessity: CAT[e.target.value]?.necessity, learned: false })}
-          >
-            {catsForKind(x.kind).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          <div style={{ marginTop: 4 }}>
+            <CatButton id={x.category} kind={x.kind} compact onChange={(c) => onPatch({ category: c, necessity: CAT[c]?.necessity, learned: false })} />
+          </div>
         </div>
       </div>
       {x.question && x.include && (
@@ -779,4 +786,80 @@ function DoneSummary({ saved }: { saved: Txn[] }) {
 
 export function EmptyCapture() {
   return <Empty title="אין עדיין תנועות" action={<a className="btn accent" href="#add">הוסף צילום מסך ראשון</a>} />;
+}
+
+const EXPENSE_POOL = CATEGORIES.filter((c) => c.kind === "expense");
+
+/** Businesses the app has never seen and could not place with confidence: ask once, remember forever. */
+function AskUnknown({ drafts, answered, abouts, onAnswer }: { drafts: Draft[]; answered: Record<string, boolean>; abouts: Record<string, string>; onAnswer: (x: Draft, category: string, about?: string) => void }) {
+  const d = useData();
+  const unknown = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Draft[] = [];
+    for (const x of drafts) {
+      if (!x.include || x.kind !== "expense") continue;
+      const key = normalizeMerchant(x.merchant);
+      if (!key || seen.has(key) || answered[key]) continue;
+      const generic = ["transfers", "cash"].includes(guessCategory(x.merchant) ?? "");
+      if (generic || isKnown(d, x.merchant)) continue;
+      if ((x.confidence ?? 1) >= 0.85 && !x.question && !["other", "transfers"].includes(x.category)) continue;
+      seen.add(key);
+      out.push(x);
+    }
+    return out;
+  }, [drafts, answered, d]);
+  if (!unknown.length) return null;
+  return (
+    <div className="ask-card" style={{ marginBottom: 14 }}>
+      <div>
+        <b>
+          <HelpCircle size={17} style={{ verticalAlign: "-3px" }} /> לא הכרתי {unknown.length === 1 ? "בית עסק אחד" : `${unknown.length} בתי עסק`} — מה הם?
+        </b>
+        <p className="small muted">תענה פעם אחת. מהפעם הבאה הם יזוהו לבד, גם בסניף אחר.</p>
+      </div>
+      {unknown.map((x) => (
+        <UnknownRow key={x.key} x={x} about={abouts[normalizeMerchant(x.merchant)] ?? ""} onAnswer={onAnswer} />
+      ))}
+    </div>
+  );
+}
+
+function UnknownRow({ x, about, onAnswer }: { x: Draft; about: string; onAnswer: (x: Draft, category: string, about?: string) => void }) {
+  const [text, setText] = useState(about);
+  // what the person wrote ("מספרה", "מכולת ליד הבית") already points at a category
+  const fromText = text.trim().length >= 2 ? [guessCategory(text) ?? "", ...searchCategories(text, EXPENSE_POOL).slice(0, 2).map((c) => c.id)].filter(Boolean) : [];
+  const quick = [...new Set([...fromText, x.category, guessCategory(x.merchant) ?? "", "dining", "groceries", "shopping", "personal_care", "health"].filter((c) => c && c !== "other" && c !== "transfers"))].slice(0, 5);
+  const best = fromText[0];
+  return (
+    <div className="panel" style={{ padding: 14 }}>
+      <div className="spread" style={{ marginBottom: 8 }}>
+        <b>{x.merchant}</b>
+        <Money v={x.amount} />
+      </div>
+      {x.question && <p className="small" style={{ marginBottom: 8 }}>{x.question}</p>}
+      <input
+        className="input unknown-what"
+        style={{ minHeight: 40, marginBottom: 8 }}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && best) onAnswer(x, best, text || undefined);
+        }}
+        placeholder="מה זה? למשל: המספרה שלי, מכולת ליד הבית"
+      />
+      {best && (
+        <p className="small muted" style={{ margin: "-2px 0 8px" }}>
+          נשמע כמו <b style={{ color: "var(--ink)" }}>{catLabel(best)}</b> — Enter לאישור, או בחר אחרת.
+        </p>
+      )}
+      <div className="row wrap" style={{ gap: 6 }}>
+        {quick.map((c) => (
+          <button key={c} className={`chip ${c === best ? "solid" : ""}`} onClick={() => onAnswer(x, c, text || undefined)}>
+            <CatBadge id={c} small /> {catLabel(c)}
+          </button>
+        ))}
+        <CatButton id={x.category} kind="expense" compact onChange={(c) => onAnswer(x, c, text || undefined)} />
+      </div>
+    </div>
+  );
 }

@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { Plus, Sparkles, Search, Pencil, Wand2, Trash2 } from "lucide-react";
 import { store, useData } from "../lib/store";
-import { useAI, useMonth } from "../lib/services";
+import { takeIntentTab, useAI, useMonth } from "../lib/services";
+import { ChallengesPanel } from "../components/Challenges";
+import { UpcomingBills } from "../components/Upcoming";
 import { budgetLines, fixedMonthlyTotal, fixedStatus, installmentLoad, installmentPlans, monthlyEquivalent, suggestBudgets, monthSummary } from "../lib/analytics";
 import { marketCheck, parseFixed } from "../lib/ai";
 import { addMonths, currentMonth, ils, monthDiff, monthName, monthShort, todayStr, uid } from "../lib/format";
@@ -14,22 +16,23 @@ import { WhatIf } from "../components/WhatIf";
 import { Rich } from "../components/Rich";
 import type { AIError } from "../lib/platform";
 
-type Tab = "forecast" | "whatif" | "fixed" | "budget" | "goals" | "installments";
+type Tab = "challenges" | "forecast" | "whatif" | "fixed" | "budget" | "goals" | "installments";
 
 export default function Plan() {
-  const [tab, setTab] = useState<Tab>("forecast");
+  const [tab, setTab] = useState<Tab>(() => (takeIntentTab() as Tab) ?? "forecast");
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>תכנון</h1>
-          <p>הוצאות קבועות, תקציב, יעדים ותשלומים — הדברים שקובעים את החודש לפני שהוא מתחיל.</p>
+          <h1>תכנון ואתגרים</h1>
+          <p>אתגרים, הוצאות קבועות, תקציב, יעדים ותשלומים — הדברים שקובעים את החודש לפני שהוא מתחיל.</p>
         </div>
         <Seg<Tab>
           value={tab}
           onChange={setTab}
           label="אזור"
           options={[
+            { v: "challenges", l: "אתגרים" },
             { v: "forecast", l: "החודש הבא" },
             { v: "whatif", l: "מה אם" },
             { v: "fixed", l: "קבועות" },
@@ -39,6 +42,7 @@ export default function Plan() {
           ]}
         />
       </div>
+      {tab === "challenges" && <ChallengesPanel />}
       {tab === "forecast" && <ForecastTab />}
       {tab === "whatif" && <WhatIf />}
       {tab === "fixed" && <Fixed />}
@@ -58,9 +62,12 @@ function ForecastTab() {
     return <div className="empty"><h2>אין עדיין על מה לבסס תחזית</h2><p>הוסף הכנסה צפויה בהגדרות, הוצאות קבועות, וחודש אחד של תנועות.</p></div>;
   }
   return (
-    <div className="cols">
-      <ForecastCard d={d} month={next} />
-      <ForecastCard d={d} month={addMonths(next, 1)} compact />
+    <div className="stack" style={{ gap: 22 }}>
+      <UpcomingBills d={d} />
+      <div className="cols">
+        <ForecastCard d={d} month={next} />
+        <ForecastCard d={d} month={addMonths(next, 1)} compact />
+      </div>
     </div>
   );
 }
@@ -524,7 +531,7 @@ function Goals() {
                   </div>
                 </div>
                 <div className="progress" style={{ margin: "12px 0 8px", height: 12 }}>
-                  <i style={{ width: `${share * 100}%`, background: share >= 1 ? "var(--good)" : "var(--ink)" }} />
+                  <i style={{ width: `${share * 100}%`, background: share >= 1 ? "var(--good)" : "var(--chart)" }} />
                 </div>
                 <div className="spread small">
                   <span>

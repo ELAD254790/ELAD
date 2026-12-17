@@ -72,7 +72,7 @@ export function useMonth(): [string, (m: string) => void] {
 
 // ---------------------------------------------------------------- hash routing
 
-export const ROUTES = ["home", "add", "activity", "insights", "advisor", "plan", "wealth", "learn", "settings"] as const;
+export const ROUTES = ["home", "add", "activity", "insights", "advisor", "plan", "wealth", "learn", "settings", "categories", "memory"] as const;
 export type Route = (typeof ROUTES)[number];
 
 function readRoute(): Route {
@@ -115,10 +115,19 @@ type Intent =
   | { type: "edit-txn"; id: string }
   | { type: "filter"; category?: string; date?: string }
   | { type: "prefill"; text: string }
-  | { type: "ask"; text: string };
+  | { type: "ask"; text: string }
+  | { type: "category"; id: string }
+  | { type: "plan-tab"; tab: string };
 let intent: Intent | null = null;
 export function setIntent(i: Intent) {
   intent = i;
+}
+/** Take the intent only if it is a plan tab — leaves other intents alone. */
+export function takeIntentTab(): string | null {
+  if (intent?.type !== "plan-tab") return null;
+  const t = intent.tab;
+  intent = null;
+  return t;
 }
 export function takeIntent(): Intent | null {
   const i = intent;

@@ -384,3 +384,84 @@ describe("insights", () => {
     expect(ins.some((i) => i.id.startsWith("double-"))).toBe(true);
   });
 });
+
+import { critique } from "../src/lib/critique";
+import { findRule } from "../src/lib/memory";
+describe("built-in critique", () => {
+  it("puts fees in must, regret-heavy spending in must, valued spending in protect", () => {
+    const months = ["2026-09", "2026-10", "2026-11"];
+    const txns = months.flatMap((m) => [
+      tx({ date: `${m}-01`, kind: "income", amount: 12000, category: "salary", merchant: "משכורת" }),
+      tx({ date: `${m}-05`, amount: 40, category: "fees", merchant: "עמלה" }),
+      ...Array.from({ length: 10 }, (_, i) => tx({ date: `${m}-${String(i + 3).padStart(2, "0")}`, amount: 110, category: "delivery", merchant: "Wolt", worth: i < 6 ? ("regret" as const) : undefined })),
+      tx({ date: `${m}-20`, amount: 900, category: "travel", merchant: "Booking" }),
+      tx({ date: `${m}-21`, amount: 2000, category: "groceries", merchant: "שופרסל" }),
+    ]);
+    const d = withTxns(txns, { profile: { name: "", household: 1, savingsTarget: 20, tone: "honest", values: "טיולים בחו״ל", employment: "employee", onboarded: true, createdAt: 0 } });
+    const c = critique(d);
+    const byCat = Object.fromEntries(c.items.map((i) => [i.category, i]));
+    expect(byCat.fees.tier).toBe("must");
+    expect(byCat.delivery.tier).toBe("must");
+    expect(byCat.travel.tier).toBe("protect");
+    expect(byCat.delivery.reasons.join(" ")).toContain("חבל על הכסף");
+    expect(c.totals.must).toBeGreaterThan(0);
+  });
+});
+
+describe("merchant memory", () => {
+  it("recognises a branch of a remembered chain and aliases", () => {
+    const d = emptyData();
+    d.rules["שופרסל"] = { category: "groceries", hits: 3, updatedAt: 1 };
+    d.rules["המספרה של אבי"] = { category: "personal_care", hits: 1, updatedAt: 1, aliases: ["avi hair"] };
+    expect(findRule(d, "שופרסל דיל רמת גן 123")?.rule.category).toBe("groceries");
+    expect(findRule(d, "AVI HAIR")?.rule.category).toBe("personal_care");
+    expect(findRule(d, "ביט")).toBeNull();
+  });
+});
+
+import { brandForms } from "../src/lib/categories";
+import { searchCategories } from "../src/components/CategoryPicker";
+describe("search across languages", () => {
+  it("finds a business by its Hebrew or English spelling", () => {
+    expect(brandForms("וולט")).toContain("wolt");
+    expect(brandForms("WOLT TLV")).toContain("וולט tlv");
+    const d = emptyData();
+    d.rules["וולט"] = { category: "delivery", hits: 2, updatedAt: 1 };
+    expect(findRule(d, "WOLT")?.rule.category).toBe("delivery");
+  });
+  it("category search ignores number-only keywords and finds by business", () => {
+    const ids = searchCategories("וולט").map((c) => c.id);
+    expect(ids[0]).toBe("delivery");
+    expect(ids).not.toContain("telecom");
+    expect(searchCategories("ארנונה").map((c) => c.id)).toContain("housing");
+  });
+});
+
+import { evaluate, suggestChallenges } from "../src/lib/challenges";
+import { upcomingBills } from "../src/lib/analytics";
+describe("challenges", () => {
+  it("tracks a no-delivery week from the transactions and breaks on a slip", () => {
+    const d = withTxns([
+      ...Array.from({ length: 12 }, (_, i) => tx({ date: `2026-11-${String(i * 2 + 1).padStart(2, "0")}`, amount: 90, category: "delivery", merchant: "Wolt" })),
+    ]);
+    d.challenges = [{ id: "c1", type: "no_delivery_week", start: "2026-12-01", end: "2026-12-07", baseline: 200, createdAt: 0 }];
+    expect(evaluate(d, d.challenges[0], "2026-12-04").status).toBe("active");
+    expect(evaluate(d, d.challenges[0], "2026-12-09").status).toBe("won");
+    d.months["2026-12"] = { month: "2026-12", txns: [tx({ date: "2026-12-05", amount: 80, category: "delivery", merchant: "Wolt" })] } as never;
+    const s = evaluate(d, d.challenges[0], "2026-12-06");
+    expect(s.status).toBe("lost");
+    expect(s.line).toContain("Wolt");
+  });
+  it("suggests the delivery week first for a heavy delivery habit", () => {
+    const d = withTxns(Array.from({ length: 20 }, (_, i) => tx({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, amount: 100, category: "delivery", merchant: "Wolt" })));
+    const s = suggestChallenges(d, "2026-12-01");
+    expect(s.map((x) => x.def.type)).toContain("no_delivery_week");
+    expect(s.find((x) => x.def.type === "no_delivery_week")!.saving).toBeGreaterThan(200);
+  });
+  it("lists upcoming fixed bills inside the window", () => {
+    const d = withTxns([]);
+    d.fixed = [{ id: "f1", name: "ועד בית", amount: 250, category: "housing", kind: "bill", frequency: "monthly", day: 10, essential: true, active: true }];
+    const up = upcomingBills(d, "2026-12-05", 30);
+    expect(up.map((u) => u.date)).toEqual(["2026-12-10", "2027-01-10"].filter((x) => x <= "2027-01-04"));
+  });
+});

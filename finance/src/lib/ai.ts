@@ -40,6 +40,7 @@ import {
   yearStats,
 } from "./analytics";
 import { addMonths, currentMonth, monthName, todayStr, uid } from "./format";
+import { findRule } from "./memory";
 import { ISRAEL_FACTS, principlesForPrompt } from "./knowledge";
 
 const r0 = (n: number) => Math.round(n);
@@ -93,7 +94,7 @@ function rulesForPrompt(d: AppData, limit = 150): string {
     .sort((a, b) => b[1].hits - a[1].hits || b[1].updatedAt - a[1].updatedAt)
     .slice(0, limit);
   if (!entries.length) return "(none yet)";
-  return entries.map(([k, r]) => `${k} → ${r.category}${r.necessity ? ` (${r.necessity})` : ""}`).join("\n");
+  return entries.map(([k, r]) => `${k} → ${r.category}${r.necessity ? ` (${r.necessity})` : ""}${r.about ? ` — ${r.about}` : ""}`).join("\n");
 }
 
 function fixedForPrompt(fixed: FixedExpense[]): string {
@@ -201,7 +202,7 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
     const merchant = String(r.merchant || r.raw || "לא ידוע").trim().slice(0, 80);
     const date = cleanDate(r.date, today);
     // category: learned rule > model > local guess > default
-    const rule = d.rules[normalizeMerchant(merchant)];
+    const rule = findRule(d, merchant)?.rule;
     let category = typeof r.category === "string" && CAT[r.category] ? r.category : "";
     let learned = false;
     // the person's rule wins, unless this row carries its own explanation (then the model already weighed both)
@@ -235,7 +236,8 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
       originalAmount: num(r.original_amount) ?? undefined,
       originalCurrency: r.original_currency ?? undefined,
       payment: r.payment ?? undefined,
-      confidence: typeof r.confidence === "number" ? Math.max(0, Math.min(1, r.confidence)) : 0.8,
+      // a business the person already taught is not a doubt anymore (unless the reader asked something specific)
+      confidence: Math.max(typeof r.confidence === "number" ? Math.max(0, Math.min(1, r.confidence)) : 0.8, rule && rule.category === category && !r.question ? 0.9 : 0),
       share: typeof r.share === "number" && r.share > 0 && r.share < 1 ? Math.round(r.share * 100) / 100 : undefined,
       tags: Array.isArray(r.tags) && r.tags.length ? r.tags.map((x) => String(x).trim().slice(0, 30)).filter(Boolean).slice(0, 3) : undefined,
       question: r.question ?? null,

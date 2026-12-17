@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import type { Necessity, Txn, TxnKind, Worth } from "../lib/types";
 import { catsForKind, CAT } from "../lib/categories";
 import { Field, NumInput, Seg, Sheet } from "./ui";
+import { CatButton } from "./CategoryPicker";
 import { useData } from "../lib/store";
 import { hourlyRate } from "../lib/analytics";
 
@@ -37,7 +38,6 @@ export function TxnEditor<T extends Editable>({
   const d = useData();
   const [v, setV] = useState<T>(value);
   const up = (patch: Partial<Editable>) => setV((x) => ({ ...x, ...patch }));
-  const cats = catsForKind(v.kind);
   const hourly = hourlyRate(d);
   const allTags = [...new Set(Object.values(d.months).flatMap((m) => m.txns.flatMap((t) => t.tags ?? [])))].sort();
   return (
@@ -75,18 +75,7 @@ export function TxnEditor<T extends Editable>({
           <input id="te-merchant" className="input" value={v.merchant} onChange={(e) => up({ merchant: e.target.value })} />
         </Field>
         <Field label="קטגוריה">
-          <select
-            id="te-cat"
-            className="select"
-            value={v.category}
-            onChange={(e) => up({ category: e.target.value, necessity: CAT[e.target.value]?.necessity })}
-          >
-            {cats.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+          <CatButton id={v.category} kind={v.kind} onChange={(c) => up({ category: c, necessity: CAT[c]?.necessity })} />
         </Field>
         {(v.kind === "expense" || v.kind === "refund") && (
           <div className="grid-2">

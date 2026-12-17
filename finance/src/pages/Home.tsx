@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
-import { TriangleAlert, CalendarClock, Check, Droplets, Repeat, ShieldCheck, Sparkles, TrendingUp, Coins, ArrowLeft } from "lucide-react";
+import { TriangleAlert, CalendarClock, Check, Droplets, Repeat, ShieldCheck, Sparkles, TrendingUp, Coins, ArrowLeft, ArrowDownLeft, ArrowUpRight, PiggyBank, Percent } from "lucide-react";
 import { store, useData } from "../lib/store";
 import { go, setIntent, useMonth } from "../lib/services";
 import { baseline, monthSummary, safeToSpend, monthTxns, budgetLines, hourlyRate } from "../lib/analytics";
-import { addMonths, currentMonth, daysInMonth, ils, monthName, parseDate, pct, todayStr, uid } from "../lib/format";
-import { catLabel } from "../lib/categories";
+import { addMonths, currentMonth, daysInMonth, ils, ilsShort, monthName, parseDate, pct, todayStr, uid } from "../lib/format";
+import { catColor, catLabel } from "../lib/categories";
 import { buildInsights, type Insight, type InsightAction } from "../lib/insights";
-import { Bars, PaceChart, SegBar } from "../charts/charts";
-import { CatIcon, Delta, Money, toast } from "../components/ui";
+import { Donut, PaceChart, SegBar } from "../charts/charts";
+import { CatBadge, Delta, Money, toast } from "../components/ui";
+import { StatusCard, IndexCard, useCountUp } from "../components/Meters";
 import { MonthNav } from "../components/MonthNav";
 import { TxnRow } from "../components/TxnRow";
 import { WorthQuick } from "../components/WorthQuick";
@@ -55,6 +56,11 @@ export default function Home() {
   const sts = useMemo(() => safeToSpend(d, month), [d, month]);
   const insights = useMemo(() => buildInsights(d, month), [d, month]);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [hoverCat, setHoverCat] = useState<string | null>(null);
+  const openCat = (c: string) => {
+    setIntent({ type: "category", id: c });
+    go("categories");
+  };
   const days = daysInMonth(month);
   const today = isCurrent ? parseDate(todayStr()).getDate() : days;
   const txns = useMemo(() => [...monthTxns(d, month)].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt)), [d, month]);
@@ -99,13 +105,14 @@ export default function Home() {
   const name = d.profile?.name;
   const heroLabel = isCurrent ? `נשאר להוציא ב${monthName(month, false)}` : `נשאר בסוף ${monthName(month, false)}`;
   const heroValue = isCurrent ? sts.left : s.net;
+  const shownHero = useCountUp(heroValue);
   const spentShare = sts.planVariable + sts.fixedRemaining > 0 ? Math.min(1, s.spend / Math.max(1, sts.income - sts.savingsGoal)) : 0;
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <p className="muted" style={{ margin: 0 }}>
+          <p className="eyebrow">
             {greeting()}
             {name ? `, ${name}` : ""}
           </p>
@@ -143,8 +150,8 @@ export default function Home() {
                 </div>
               </div>
             ) : (
-              <div className="big money" style={heroValue < 0 ? { color: "#ff8a7a" } : undefined}>
-                {ils(heroValue)}
+              <div className="big money" style={heroValue < 0 ? { color: "#ff9d92" } : undefined}>
+                {ils(shownHero)}
               </div>
             )}
             {isCurrent && sts.income <= 0 ? null : isCurrent ? (
@@ -205,35 +212,15 @@ export default function Home() {
           )}
         </div>
 
-        <div className="hero-chart">
-          <div className="spread" style={{ marginBottom: 6 }}>
-            <h3>קצב ההוצאות</h3>
-            <div className="legend" style={{ marginTop: 0 }}>
-              <span>
-                <i className="swatch" style={{ background: "var(--ink)" }} /> {monthName(month, false)}
-              </span>
-              <span>
-                <i className="swatch" style={{ background: "var(--want)" }} /> {monthName(addMonths(month, -1), false)}
-              </span>
-              <span>
-                <i className="swatch" style={{ background: "none", borderTop: "2px dashed var(--muted)", height: 0, width: 14 }} /> התוכנית
-              </span>
-            </div>
-          </div>
-          <PaceChart
-            days={days}
-            today={isCurrent ? today : undefined}
-            series={[
-              { name: "התוכנית", values: planLine, kind: "plan" },
-              { name: monthName(addMonths(month, -1), false), values: cumulative(prevS.daily, Math.min(days, prevS.daily.length)), kind: "ghost" },
-              { name: monthName(month, false), values: cumulative(s.daily, today), kind: "main" },
-            ]}
-          />
+        <div className="hero-side">
+          <StatusCard d={d} month={month} />
+          <IndexCard d={d} />
         </div>
       </div>
 
       <div className="stats">
         <div className="stat">
+          <ArrowDownLeft className="stat-ico" size={20} color="#22b573" />
           <div className="stat-label">הכנסות</div>
           <div className="stat-value money">{ils(s.income)}</div>
           <div className="stat-delta">
@@ -241,11 +228,13 @@ export default function Home() {
           </div>
         </div>
         <div className="stat">
+          <ArrowUpRight className="stat-ico" size={20} color="#ff7a59" />
           <div className="stat-label">הוצאות</div>
           <div className="stat-value money">{ils(s.spend)}</div>
           <div className="stat-delta">{isCurrent ? <span className="muted">עד היום</span> : <Delta now={s.spend} before={base.spend} />}</div>
         </div>
         <div className="stat">
+          <PiggyBank className="stat-ico" size={20} color="#4a7bff" />
           <div className="stat-label">לחיסכון והשקעות</div>
           <div className="stat-value money">{ils(s.invest)}</div>
           <div className="stat-delta">
@@ -253,6 +242,7 @@ export default function Home() {
           </div>
         </div>
         <div className="stat">
+          <Percent className="stat-ico" size={20} color="#0d3a2d" />
           <div className="stat-label">שיעור חיסכון</div>
           <div className="stat-value">
             <span className="num">{s.income > 0 ? pct(s.savingsRate) : "—"}</span>
@@ -264,43 +254,49 @@ export default function Home() {
       {isCurrent && <FunRow d={d} />}
 
       <div className="cols section">
-        <section>
+        <section className="card-section">
           <div className="section-head">
             <h2>לאן הלך הכסף</h2>
-            <a href="#insights" className="small">
-              ניתוח מלא
+            <a href="#categories" className="small">
+              כל הקטגוריות
             </a>
           </div>
           {topCats.length ? (
             <>
-              <Bars
-                rows={[
-                  ...topCats.map(([c, v]) => {
+              <div className="donut-wrap">
+                <Donut
+                  parts={[...topCats.map(([c, v]) => ({ key: c, value: v, color: catColor(c), label: catLabel(c) })), ...(otherCats > 0 ? [{ key: "rest", value: otherCats, color: "#c5d0ca", label: "כל השאר" }] : [])]}
+                  center={ilsShort(s.spend)}
+                  sub="הוצאות"
+                  active={hoverCat}
+                  onPick={(c) => c !== "rest" && openCat(c)}
+                />
+                <div className="donut-legend">
+                  {topCats.map(([c, v]) => {
                     const b = budgets.find((x) => x.category === c);
-                    return {
-                      key: c,
-                      label: (
-                        <span className="row" style={{ gap: 8 }}>
-                          <CatIcon id={c} size={16} />
+                    const usual = base.byCategory[c];
+                    return (
+                      <button key={c} onMouseEnter={() => setHoverCat(c)} onMouseLeave={() => setHoverCat(null)} onClick={() => openCat(c)} aria-pressed={hoverCat === c}>
+                        <CatBadge id={c} small />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {catLabel(c)}
+                          {b?.state === "over" && <span className="chip bad" style={{ marginInlineStart: 6, padding: "0 8px" }}>מעל התקציב</span>}
                         </span>
-                      ),
-                      value: v,
-                      mark: d.budgets[c],
-                      usual: base.byCategory[c],
-                      over: b?.state === "over",
-                      onClick: () => {
-                        setIntent({ type: "filter", category: c });
-                        go("activity");
-                      },
-                    };
-                  }),
-                  ...(otherCats > 0 ? [{ key: "rest", label: "כל השאר", value: otherCats, soft: true }] : []),
-                ]}
-              />
-              <p className="small muted" style={{ marginTop: 10 }}>
-                קו מקווקו = הממוצע שלך ב-3 החודשים הקודמים · קו מלא = תקציב
-              </p>
+                        <span className="small muted">{s.spend > 0 ? pct(v / s.spend) : ""}</span>
+                        <span className="money" style={{ fontWeight: 700 }}>
+                          {ils(v)}
+                          {usual > 0 && Math.abs(v / usual - 1) >= 0.25 && !isCurrent && (
+                            <span className={`small ${v > usual ? "bad" : "good"}`} style={{ display: "block", fontWeight: 500 }}>
+                              {v > usual ? "+" : "−"}
+                              {pct(Math.abs(v / usual - 1))}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div style={{ marginTop: 22 }}>
                 <h3 style={{ marginBottom: 10 }}>צרכים, רצונות וחיסכון</h3>
                 <SegBar
@@ -345,7 +341,33 @@ export default function Home() {
         </div>
       )}
 
-      <section className="section">
+        <section className="hero-chart section">
+          <div className="spread" style={{ marginBottom: 6 }}>
+            <h3>קצב ההוצאות</h3>
+            <div className="legend" style={{ marginTop: 0 }}>
+              <span>
+                <i className="swatch" style={{ background: "var(--chart)" }} /> {monthName(month, false)}
+              </span>
+              <span>
+                <i className="swatch" style={{ background: "var(--want)" }} /> {monthName(addMonths(month, -1), false)}
+              </span>
+              <span>
+                <i className="swatch" style={{ background: "none", borderTop: "2px dashed var(--muted)", height: 0, width: 14 }} /> התוכנית
+              </span>
+            </div>
+          </div>
+          <PaceChart
+            days={days}
+            today={isCurrent ? today : undefined}
+            series={[
+              { name: "התוכנית", values: planLine, kind: "plan" },
+              { name: monthName(addMonths(month, -1), false), values: cumulative(prevS.daily, Math.min(days, prevS.daily.length)), kind: "ghost" },
+              { name: monthName(month, false), values: cumulative(s.daily, today), kind: "main" },
+            ]}
+          />
+        </section>
+
+      <section className="section card-section">
         <div className="section-head">
           <h2>תנועות אחרונות</h2>
           <a href="#activity" className="small">

@@ -9,6 +9,7 @@ import { CatIcon, Seg } from "../components/ui";
 import { MonthNav } from "../components/MonthNav";
 import { IncomeSection, TagsSection } from "../components/IncomeSection";
 import { Achievements } from "../components/Fun";
+import { TimeMetrics } from "../components/Meters";
 
 export default function Insights() {
   const d = useData();
@@ -95,6 +96,14 @@ export default function Insights() {
         </div>
       </div>
 
+      <section style={{ marginBottom: 26 }}>
+        <div className="section-head">
+          <h2>מדדים לאורך זמן</h2>
+          <span className="small muted">{span === "12" ? "12 חודשים אחרונים" : "6 חודשים אחרונים"}</span>
+        </div>
+        <TimeMetrics d={d} months={Number(span)} />
+      </section>
+
       <div className="cols">
         <section>
           <div className="section-head">
@@ -169,7 +178,7 @@ export default function Insights() {
                   <span className="muted">{p.value}</span>
                 </div>
                 <div className="progress" style={{ margin: "6px 0" }}>
-                  <i style={{ width: `${p.score}%`, background: p.score < 40 ? "var(--bad)" : p.score < 70 ? "var(--want)" : "var(--ink)" }} />
+                  <i style={{ width: `${p.score}%`, background: p.score < 40 ? "var(--bad)" : p.score < 70 ? "var(--want)" : "var(--chart)" }} />
                 </div>
                 <p className="small muted">{p.tip}</p>
               </div>

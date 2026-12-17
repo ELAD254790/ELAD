@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ils, ilsShort, monthShort, HE_DAYS_SHORT, parseDate, pad } from "../lib/format";
 
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -94,9 +94,9 @@ export function PaceChart({ days, series, height = 230, today }: { days: number;
           )}
           {main && main.values.length > 0 && (
             <>
-              <path d={`${path(main.values)}L${x(main.values.length)},${y(0)}L${x(1)},${y(0)}Z`} fill="var(--ink)" opacity={0.07} />
-              <path d={path(main.values)} fill="none" stroke="var(--ink)" strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
-              <circle cx={x(main.values.length)} cy={y(main.values[main.values.length - 1])} r={5} fill="var(--accent)" stroke="var(--ink)" strokeWidth={2} />
+              <path d={`${path(main.values)}L${x(main.values.length)},${y(0)}L${x(1)},${y(0)}Z`} fill="var(--chart)" opacity={0.1} />
+              <path d={path(main.values)} fill="none" stroke="var(--chart)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+              <circle cx={x(main.values.length)} cy={y(main.values[main.values.length - 1])} r={5} fill="var(--accent)" stroke="var(--chart)" strokeWidth={2} />
             </>
           )}
           {today && today <= days && <line x1={x(today)} x2={x(today)} y1={padT} y2={padT + ih} stroke="var(--line)" />}
@@ -104,7 +104,7 @@ export function PaceChart({ days, series, height = 230, today }: { days: number;
             <>
               <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + ih} stroke="var(--ink)" strokeWidth={1} opacity={0.4} />
               {series.map((s) =>
-                s.values[hover - 1] !== undefined ? <circle key={s.name} cx={x(hover)} cy={y(s.values[hover - 1])} r={4} fill={s.kind === "main" ? "var(--ink)" : "var(--want)"} stroke="var(--bg)" strokeWidth={2} /> : null,
+                s.values[hover - 1] !== undefined ? <circle key={s.name} cx={x(hover)} cy={y(s.values[hover - 1])} r={4} fill={s.kind === "main" ? "var(--chart)" : "var(--want)"} stroke="var(--bg)" strokeWidth={2} /> : null,
               )}
             </>
           )}
@@ -248,8 +248,33 @@ export function Spark({ values, width = 90, height = 26 }: { values: number[]; w
   const d = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   return (
     <svg width={width} height={height} aria-hidden>
-      <path d={d} fill="none" stroke="var(--muted)" strokeWidth={1.5} strokeLinejoin="round" />
-      <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r={3} fill="var(--ink)" />
+      <path d={d} fill="none" stroke="var(--chart)" strokeWidth={1.75} strokeLinejoin="round" opacity={0.85} />
+      <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r={3} fill="var(--chart)" />
+    </svg>
+  );
+}
+
+/** A soft, full-width area sparkline in a category's own color. Newest value on the left (RTL time). */
+export function SparkArea({ values, color = "var(--forest-2)", height = 44 }: { values: number[]; color?: string; height?: number }) {
+  const id = useId().replace(/:/g, "");
+  if (values.length < 2) return <div style={{ height }} />;
+  const W = 100;
+  const max = Math.max(...values, 1);
+  const x = (i: number) => W - (i / (values.length - 1)) * W;
+  const y = (v: number) => height - 2 - (v / max) * (height - 8);
+  const line = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(2)},${y(v).toFixed(2)}`).join("");
+  const last = values.length - 1;
+  return (
+    <svg className="spark-area" viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" style={{ width: "100%", height, display: "block" }} aria-hidden>
+      <defs>
+        <linearGradient id={`sa${id}`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity={0.35} />
+          <stop offset="1" stopColor={color} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={`${line}L0,${height}L${W},${height}Z`} fill={`url(#sa${id})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      <line x1={x(last)} x2={x(last)} y1={y(values[last])} y2={height} stroke={color} strokeDasharray="2 3" vectorEffect="non-scaling-stroke" opacity={0.6} />
     </svg>
   );
 }
@@ -350,7 +375,7 @@ export function Bars({
   rows,
   max,
 }: {
-  rows: { key: string; label: ReactNode; value: number; mark?: number; usual?: number; over?: boolean; soft?: boolean; right?: ReactNode; onClick?: () => void }[];
+  rows: { key: string; label: ReactNode; value: number; mark?: number; usual?: number; over?: boolean; soft?: boolean; right?: ReactNode; onClick?: () => void; color?: string }[];
   max?: number;
 }) {
   const m = max ?? Math.max(1, ...rows.map((r) => Math.max(r.value, r.mark ?? 0, r.usual ?? 0)));
@@ -360,7 +385,10 @@ export function Bars({
         <div className="bar-row" key={r.key} onClick={r.onClick} style={r.onClick ? { cursor: "pointer" } : undefined}>
           <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.label}</div>
           <div className="bar-track">
-            <div className={`bar-fill ${r.over ? "over" : r.soft ? "soft" : ""}`} style={{ width: `${Math.max(0, (r.value / m) * 100)}%` }} />
+            <div
+              className={`bar-fill ${r.over ? "over" : r.soft ? "soft" : ""}`}
+              style={{ width: `${Math.max(0, (r.value / m) * 100)}%`, ...(r.color && !r.over ? { background: r.color } : {}) }}
+            />
             {r.usual !== undefined && r.usual > 0 && <div className="bar-mark usual" style={{ insetInlineStart: `${Math.min(100, (r.usual / m) * 100)}%` }} title="הממוצע שלך" />}
             {r.mark !== undefined && r.mark > 0 && <div className="bar-mark" style={{ insetInlineStart: `${Math.min(100, (r.mark / m) * 100)}%` }} title="תקציב" />}
           </div>
@@ -416,7 +444,7 @@ export function Heatmap({ month, daily, onDay }: { month: string; daily: number[
   for (let i = 0; i < first; i++) cells.push(<div key={`e${i}`} />);
   daily.forEach((v, i) => {
     const t = v / max;
-    const bg = v <= 0 ? "var(--plane-3)" : `color-mix(in srgb, var(--ink) ${Math.round(12 + t * 78)}%, var(--bg))`;
+    const bg = v <= 0 ? "var(--plane-3)" : `color-mix(in srgb, var(--chart) ${Math.round(14 + t * 80)}%, var(--surface))`;
     const ink = t > 0.45 ? "var(--bg)" : "var(--ink-2)";
     const date = `${month}-${pad(i + 1)}`;
     cells.push(
@@ -426,4 +454,211 @@ export function Heatmap({ month, daily, onDay }: { month: string; daily: number[
     );
   });
   return <div className="heat">{cells}</div>;
+}
+
+
+// ===================================================================== donut
+
+export function Donut({
+  parts,
+  size = 190,
+  center,
+  sub,
+  active,
+  onPick,
+}: {
+  parts: { key: string; value: number; color: string; label: string }[];
+  size?: number;
+  center?: ReactNode;
+  sub?: ReactNode;
+  active?: string | null;
+  onPick?: (key: string) => void;
+}) {
+  const total = parts.reduce((a, p) => a + Math.max(0, p.value), 0);
+  const r = size / 2 - 14;
+  const c = 2 * Math.PI * r;
+  const gap = parts.length > 1 ? 3 : 0;
+  let acc = 0;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={parts.map((p) => `${p.label} ${Math.round((p.value / (total || 1)) * 100)}%`).join(", ")}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-2)" strokeWidth={22} />
+      {total > 0 &&
+        parts.map((p) => {
+          const len = (Math.max(0, p.value) / total) * c;
+          const dash = Math.max(0, len - gap);
+          const el = (
+            <circle
+              key={p.key}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={p.color}
+              strokeWidth={active === p.key ? 28 : 22}
+              strokeDasharray={`${dash} ${c - dash}`}
+              strokeDashoffset={-acc}
+              transform={`rotate(-90 ${size / 2} ${size / 2})`}
+              style={{ cursor: onPick ? "pointer" : undefined, transition: "stroke-width .2s" }}
+              onClick={() => onPick?.(p.key)}
+            >
+              <title>{`${p.label}: ${ils(p.value)}`}</title>
+            </circle>
+          );
+          acc += len;
+          return el;
+        })}
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" dy={sub ? -9 : 0} fontSize={size * 0.13} fontWeight={800} fill="var(--ink)" style={{ fontFamily: "var(--font)" }}>
+        {center}
+      </text>
+      {sub && (
+        <text x="50%" y="50%" textAnchor="middle" dy={size * 0.11} fontSize={12.5} fill="var(--muted)" style={{ fontFamily: "var(--font)" }}>
+          {sub}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+// ===================================================================== gauge: are we fine or overspending?
+
+/** value: spend pace relative to plan, -0.5 (well under) … 0 (on plan) … +0.5 (well over). */
+export function Gauge({ value, size = 150, label }: { value: number; size?: number; label?: ReactNode }) {
+  const v = Math.max(-0.5, Math.min(0.5, value));
+  const w = size;
+  const h = size * 0.62;
+  const cx = w / 2;
+  const cy = h - 8;
+  const r = w / 2 - 14;
+  // RTL reading: "under plan" (good) on the right, "over plan" (bad) on the left
+  const angle = (t: number) => Math.PI * (1 - (0.5 - t)); // t in [-0.5, 0.5] -> PI..0 mirrored
+  const pt = (t: number, rr = r) => {
+    const a = Math.PI - angle(t);
+    return [cx + rr * Math.cos(Math.PI - a), cy - rr * Math.sin(Math.PI - a)];
+  };
+  const arc = (t0: number, t1: number) => {
+    const [x0, y0] = pt(t0);
+    const [x1, y1] = pt(t1);
+    return `M${x0},${y0} A${r},${r} 0 0 ${t1 > t0 ? 0 : 1} ${x1},${y1}`;
+  };
+  const [nx, ny] = pt(v, r - 16);
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={typeof label === "string" ? label : "מד חריגה"}>
+      <path d={arc(-0.5, -0.08)} stroke="#22b573" strokeWidth={12} fill="none" strokeLinecap="round" />
+      <path d={arc(-0.06, 0.1)} stroke="#f5b82e" strokeWidth={12} fill="none" />
+      <path d={arc(0.12, 0.5)} stroke="#ff5a4e" strokeWidth={12} fill="none" strokeLinecap="round" />
+      <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="var(--ink)" strokeWidth={4} strokeLinecap="round" style={{ transition: "all .8s cubic-bezier(.2,.7,.2,1)" }} />
+      <circle cx={cx} cy={cy} r={8} fill="var(--ink)" />
+      <circle cx={cx} cy={cy} r={3} fill="var(--surface)" />
+    </svg>
+  );
+}
+
+// ===================================================================== monthly index line + over/under bars
+
+export function TrendLine({ points, height = 170, max = 100, min = 0, color = "var(--forest-2)", fmt = (v: number) => String(Math.round(v)), goal }: { points: { label: string; value: number | null }[]; height?: number; max?: number; min?: number; color?: string; fmt?: (v: number) => string; goal?: { value: number; label: string } }) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const uid = useId().replace(/:/g, "");
+  const [hover, setHover] = useState<number | null>(null);
+  const padT = 16,
+    padB = 24,
+    padX = 14;
+  const n = points.length;
+  const iw = Math.max(10, w - padX * 2);
+  const ih = height - padT - padB;
+  const x = (i: number) => padX + iw - (i / Math.max(1, n - 1)) * iw;
+  const y = (v: number) => padT + ih - ((Math.max(min, Math.min(max, v)) - min) / (max - min || 1)) * ih;
+  const fin = points.map((p, i) => (p.value === null ? null : ([x(i), y(p.value)] as const)));
+  const d = fin.map((p, i) => (p ? `${i && fin[i - 1] ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}` : "")).join("");
+  const firstI = fin.findIndex(Boolean);
+  const lastI = fin.length - 1 - [...fin].reverse().findIndex(Boolean);
+  const gid = `tl${uid}`;
+  return (
+    <div className="chart-wrap" ref={ref}>
+      {w > 0 && (
+        <svg className="chart" width={w} height={height} role="img" aria-label="מדד לאורך זמן" onPointerLeave={() => setHover(null)}>
+          <defs>
+            <linearGradient id={gid} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor={color} stopOpacity={0.28} />
+              <stop offset="1" stopColor={color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {[0.25, 0.5, 0.75, 1].map((t) => (
+            <line key={t} x1={padX} x2={padX + iw} y1={padT + ih - t * ih} y2={padT + ih - t * ih} stroke="var(--grid)" />
+          ))}
+          {goal && (
+            <g>
+              <line x1={padX} x2={padX + iw} y1={y(goal.value)} y2={y(goal.value)} stroke="var(--muted)" strokeDasharray="4 4" />
+              <text x={padX + 2} y={y(goal.value) - 5} textAnchor="start" style={{ fontSize: 10.5 }}>
+                {goal.label}
+              </text>
+            </g>
+          )}
+          {min < 0 && <line x1={padX} x2={padX + iw} y1={y(0)} y2={y(0)} stroke="var(--line)" />}
+          {firstI >= 0 && lastI > firstI && <path d={`${d}L${x(lastI)},${padT + ih}L${x(firstI)},${padT + ih}Z`} fill={`url(#${gid})`} />}
+          <path d={d} fill="none" stroke={color} strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" />
+          {fin.map((p, i) =>
+            p ? (
+              <g key={i} onPointerEnter={() => setHover(i)}>
+                <circle cx={p[0]} cy={p[1]} r={14} fill="transparent" />
+                <circle cx={p[0]} cy={p[1]} r={i === lastI ? 6 : 4} fill={i === lastI ? "var(--lime)" : "var(--surface)"} stroke={color} strokeWidth={2.5} />
+              </g>
+            ) : null,
+          )}
+          {points.map((p, i) => (
+            <text key={i} x={x(i)} y={height - 6} textAnchor="middle">
+              {p.label}
+            </text>
+          ))}
+        </svg>
+      )}
+      {hover !== null && fin[hover] && (
+        <div className="tip" style={{ left: fin[hover]![0], top: fin[hover]![1] - 6 }}>
+          {points[hover].label}: <b>{fmt(points[hover].value!)}</b>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Over (+) or under (−) plan per month, as bars from a middle line. */
+export function OverUnder({ points, height = 170 }: { points: { label: string; value: number | null; amount?: number }[]; height?: number }) {
+  const [ref, w] = useWidth<HTMLDivElement>();
+  const padT = 10,
+    padB = 24;
+  const n = points.length;
+  const max = Math.max(0.2, ...points.map((p) => Math.abs(p.value ?? 0)));
+  const ih = height - padT - padB;
+  const mid = padT + ih / 2;
+  const slot = (w || 1) / Math.max(1, n);
+  const bw = Math.min(26, slot * 0.55);
+  const cx = (i: number) => (w || 0) - slot * i - slot / 2;
+  return (
+    <div className="chart-wrap" ref={ref}>
+      {w > 0 && (
+        <svg className="chart" width={w} height={height} role="img" aria-label="חריגה מהתוכנית לפי חודש">
+          <line x1={0} x2={w} y1={mid} y2={mid} stroke="var(--line)" strokeWidth={1.5} />
+          {points.map((p, i) => {
+            if (p.value === null) return null;
+            const h = (Math.abs(p.value) / max) * (ih / 2);
+            const over = p.value > 0;
+            return (
+              <g key={i}>
+                <rect x={cx(i) - bw / 2} y={over ? mid - h : mid} width={bw} height={Math.max(2, h)} rx={6} fill={over ? "#ff5a4e" : "#22b573"}>
+                  <title>{`${p.label}: ${over ? "חריגה" : "מתחת לתוכנית"} ${Math.round(Math.abs(p.value) * 100)}%${p.amount !== undefined ? ` (${ils(Math.abs(p.amount))})` : ""}`}</title>
+                </rect>
+                <text x={cx(i)} y={over ? mid - h - 4 : mid + h + 12} textAnchor="middle" className="lbl" style={{ fontSize: 11 }}>
+                  {`${over ? "+" : "−"}${Math.round(Math.abs(p.value) * 100)}%`}
+                </text>
+              </g>
+            );
+          })}
+          {points.map((p, i) => (
+            <text key={`l${i}`} x={cx(i)} y={height - 6} textAnchor="middle">
+              {p.label}
+            </text>
+          ))}
+        </svg>
+      )}
+    </div>
+  );
 }

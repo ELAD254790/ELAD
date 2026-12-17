@@ -1,6 +1,6 @@
 import type { Txn } from "../lib/types";
 import { catLabel } from "../lib/categories";
-import { CatIcon, Money } from "./ui";
+import { CatBadge, Money } from "./ui";
 import { ThumbsDown, ThumbsUp, Repeat } from "lucide-react";
 
 export function TxnRow({ t, onClick, selected, onSelect }: { t: Txn; onClick?: () => void; selected?: boolean; onSelect?: () => void }) {
@@ -21,9 +21,7 @@ export function TxnRow({ t, onClick, selected, onSelect }: { t: Txn; onClick?: (
           {selected && "✓"}
         </button>
       ) : (
-        <span className="li-icon">
-          <CatIcon id={t.category} />
-        </span>
+        <CatBadge id={t.category} />
       )}
       <div>
         <div className="li-title">
