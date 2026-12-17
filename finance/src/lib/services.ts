@@ -117,7 +117,8 @@ type Intent =
   | { type: "prefill"; text: string }
   | { type: "ask"; text: string }
   | { type: "category"; id: string }
-  | { type: "plan-tab"; tab: string };
+  | { type: "plan-tab"; tab: string }
+  | { type: "dups" };
 let intent: Intent | null = null;
 export function setIntent(i: Intent) {
   intent = i;

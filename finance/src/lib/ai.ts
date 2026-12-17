@@ -21,7 +21,6 @@ import {
   budgetLines,
   checkCommitment,
   detectRecurring,
-  findDuplicate,
   fixedMonthlyTotal,
   fixedStatus,
   healthScore,
@@ -41,6 +40,7 @@ import {
 } from "./analytics";
 import { addMonths, currentMonth, monthName, todayStr, uid } from "./format";
 import { findRule } from "./memory";
+import { cardMirror, matchExisting, scanDuplicates } from "./dupes";
 import { ISRAEL_FACTS, principlesForPrompt } from "./knowledge";
 
 const r0 = (n: number) => Math.round(n);
@@ -141,7 +141,8 @@ ${fixedForPrompt(d.fixed)}
 
 READING RULES
 - One entry per row. Read every visible row, top to bottom, across all screenshots. Never invent rows. Skip running balances (יתרה), subtotals and "סה\"כ" lines, but report a statement total if one is printed.
-- If the same transaction appears in two screenshots (overlapping scroll), include it once.
+- If the same transaction appears in two screenshots (overlapping scroll), include it once. Two identical rows that are really listed twice in the statement (two coffees the same day) are two transactions — keep both.
+- The same money is often shown twice in different places: a bank statement (עו"ש) line for a card charge — "מסטרקארד-דיירקט (מיידי)", "ויזה", "ישראכרט", "מקס", "כאל", "לאומי קארד", "אמריקן אקספרס", "חיוב כרטיס" — is the card paying for purchases that the card statement itemizes. When those purchases are itemized anywhere you were given (or the line is only a card's lump sum), output that bank line as kind "transfer", category "internal", note "חיוב כרטיס — הפירוט נספר בנפרד". Only when there is no itemization at all, keep it as an expense with category "other" and a question asking for the card statement.
 - Dates: Israeli format DD/MM or DD/MM/YY or DD.MM. Output YYYY-MM-DD. If the year is not shown, choose the year that puts the date closest to TODAY without being in the future (a statement can include purchases from last month). If only "היום"/"אתמול" appear, resolve relative to TODAY. For text input, resolve words like "אתמול", "ביום שלישי", "בתחילת החודש" relative to TODAY; default to TODAY if no date is given.
 - amount: a positive number in ILS. For credit-card installment rows (e.g. "תשלום 3 מתוך 12"), amount is THIS month's charge (סכום חיוב), and set installment {"index":3,"total":12}. For foreign-currency rows use the ILS charge amount if shown; otherwise convert approximately, put the foreign value in original_amount/original_currency and lower confidence.
 - kind:
@@ -245,18 +246,17 @@ export function toDrafts(raw: RawExtract, d: AppData, batchKey: string): Extract
       fixedId: fixedMatch ?? undefined,
       learned,
     };
-    const dupExisting = findDuplicate(draft, pool);
-    const dupBatch = seen.find((s) => s.date === draft.date && Math.abs(s.amount - draft.amount) < 0.01 && normalizeMerchant(s.merchant) === normalizeMerchant(draft.merchant));
-    if (dupExisting) {
-      draft.duplicateOf = dupExisting.id;
-      draft.include = false;
-    } else if (dupBatch) {
+    const dupBatch = seen.find((s) => !s.duplicateOf && s.date === draft.date && Math.abs(s.amount - draft.amount) < 0.01 && normalizeMerchant(s.merchant) === normalizeMerchant(draft.merchant));
+    if (dupBatch) {
       draft.duplicateOf = dupBatch.key;
+      draft.dupReason = "מופיעה פעמיים באותה קריאה. אם באמת היו שתי עסקאות זהות — סמן אותה.";
+      draft.dupSure = false;
       draft.include = false;
     }
     seen.push(draft);
     drafts.push(draft);
   }
+  flagDuplicates(drafts, pool, d);
   const p = raw.payslip;
   const payslip: Payslip | null = p
     ? {
@@ -315,6 +315,28 @@ export function planJobs(sources: { images: Blob[]; text?: string; kind: string 
   return jobs.length ? jobs : [{ images: [] }];
 }
 
+/** Take out what is already in the books: saved twins (one-to-one) and card lump sums whose purchases are itemized. */
+export function flagDuplicates(drafts: Draft[], pool: Txn[], d: AppData): void {
+  const open = drafts.filter((x) => !x.duplicateOf);
+  for (const [i, hit] of matchExisting(open, pool, d)) {
+    const x = open[i];
+    x.duplicateOf = hit.of.id;
+    x.dupReason = hit.reason;
+    x.dupSure = hit.sure;
+    x.include = false;
+  }
+  const live = drafts.filter((x) => !x.duplicateOf) as unknown as Txn[];
+  for (const x of drafts) {
+    if (x.duplicateOf) continue;
+    const m = cardMirror(x, [...pool, ...live.filter((y) => (y as unknown) !== x)]);
+    if (!m) continue;
+    x.duplicateOf = "card";
+    x.dupReason = m.reason;
+    x.dupSure = m.sure;
+    x.include = false;
+  }
+}
+
 export async function extract(
   ai: AI,
   d: AppData,
@@ -335,17 +357,26 @@ export async function extract(
     results.push(toDrafts(raw, d, `${batchKey}${i}`));
   }
   if (results.length === 1) return results[0];
+  // overlapping screenshots that landed in different reads: one-to-one, so a real second coffee survives
   const drafts: Draft[] = [];
+  const claimed = new Set<string>();
   for (const r of results) {
+    const earlier = drafts.filter((x) => !x.duplicateOf);
     for (const dr of r.drafts) {
-      const dup = drafts.find((x) => x.date === dr.date && Math.abs(x.amount - dr.amount) < 0.01 && normalizeMerchant(x.merchant) === normalizeMerchant(dr.merchant));
-      if (dup && !dr.duplicateOf) {
-        dr.duplicateOf = dup.key;
-        dr.include = false;
+      if (!dr.duplicateOf) {
+        const twin = earlier.find((x) => !claimed.has(x.key) && x.date === dr.date && Math.abs(x.amount - dr.amount) < 0.01 && normalizeMerchant(x.merchant) === normalizeMerchant(dr.merchant));
+        if (twin) {
+          claimed.add(twin.key);
+          dr.duplicateOf = twin.key;
+          dr.dupReason = "הופיעה גם בצילום אחר באותה העלאה";
+          dr.dupSure = true;
+          dr.include = false;
+        }
       }
       drafts.push(dr);
     }
   }
+  flagDuplicates(drafts, allTxns(d), d);
   return {
     docType: "mixed",
     summary: results.map((r) => r.summary).filter(Boolean).join(" "),
@@ -477,9 +508,12 @@ export function financeContext(d: AppData, month: string, opts: { maxTxns?: numb
   const hs = healthScore(d, month);
   const plans = installmentPlans(d, month);
   const prevCommitments = d.commitments.filter((c) => c.month === month);
+  const dupes = scanDuplicates(d).filter((g) => g.remove.some((t) => t.date.startsWith(month)));
   return {
     month,
     monthName: monthName(month),
+    // rows the app believes are counted twice and the person has not cleaned yet: totals are inflated by this much
+    ...(dupes.length ? { suspectedDuplicates: { rows: dupes.reduce((a, g) => a + g.remove.length, 0), inflatesSpendingBy: Math.round(dupes.reduce((a, g) => a + g.amount, 0)), note: "Say so once and judge the month as if they were gone; suggest the 'כפילויות' cleaner." } } : {}),
     profile: d.profile
       ? {
           age: d.profile.age,

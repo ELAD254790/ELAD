@@ -15,6 +15,7 @@ import {
   baseline,
 } from "./analytics";
 import { catLabel, normalizeMerchant } from "./categories";
+import { doubleCharges } from "./dupes";
 import { addMonths, currentMonth, ils, monthName, parseDate, todayStr } from "./format";
 
 export type InsightTone = "hot" | "bad" | "good" | "info";
@@ -112,22 +113,13 @@ export function buildInsights(d: AppData, month: string): Insight[] {
   }
 
   // the same bill charged twice in one month
-  const billCats = new Set(["subscriptions", "telecom", "insurance", "utilities", "fitness", "education"]);
-  const seenBills = new Map<string, number>();
-  for (const t of d.months[month]?.txns ?? []) {
-    if (t.kind !== "expense" || !(billCats.has(t.category) || t.fixedId)) continue;
-    if (t.installment && t.installment.total > 1) continue;
-    const k = `${normalizeMerchant(t.merchant)}|${Math.round(t.amount)}`;
-    seenBills.set(k, (seenBills.get(k) ?? 0) + 1);
-  }
-  for (const [k, n] of seenBills) {
-    if (n < 2) continue;
-    const [name, amt] = k.split("|");
+  for (const dc of doubleCharges(d, month)) {
+    const k = `${normalizeMerchant(dc.merchant)}|${Math.round(dc.amount)}`;
     out.push({
       id: `double-${k}`,
       tone: "bad",
       icon: "alert",
-      title: `חיוב כפול? ${name} ${ils(Number(amt))} × ${n}`,
+      title: `חיוב כפול? ${dc.merchant} ${ils(dc.amount)} × ${dc.count}`,
       body: "אותו חשבון באותו סכום חויב יותר מפעם אחת החודש. אם זו טעות — שיחה לשירות הלקוחות מחזירה את הכסף.",
       actions: [{ kind: "go", to: "activity", label: "לבדוק" }],
       weight: 88,

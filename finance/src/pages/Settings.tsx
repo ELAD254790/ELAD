@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Upload, Trash2 } from "lucide-react";
+import { Copy, Download, Upload, Trash2 } from "lucide-react";
+import { DupCleaner } from "../components/DupCleaner";
 import { store, useStore } from "../lib/store";
 import { useAI } from "../lib/services";
 import { saveFile, hasClaude, openDesktop } from "../lib/platform";
@@ -18,6 +19,7 @@ export default function Settings() {
   const [wipe, setWipe] = useState(false);
   const [wipeText, setWipeText] = useState("");
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [dupOpen, setDupOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const up = (patch: Partial<Profile>) => setP((x) => ({ ...x, ...patch }));
   const dirty = JSON.stringify(p) !== JSON.stringify(d.profile);
@@ -157,6 +159,10 @@ export default function Settings() {
             <h2>גיבוי</h2>
           </div>
           <div className="row wrap">
+            <button className="btn" onClick={() => setDupOpen(true)}>
+              <Copy size={17} /> בדיקת כפילויות
+            </button>
+            {dupOpen && <DupCleaner onClose={() => setDupOpen(false)} />}
             <button
               className="btn"
               onClick={async () => {

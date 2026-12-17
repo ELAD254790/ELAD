@@ -246,6 +246,7 @@ export interface Settings {
   hideAmounts: boolean; // privacy blur
   apiKey?: string; // only for standalone (non-Claude) hosting
   apiModel?: string;
+  dupIgnore?: string[]; // pairs the person said are NOT duplicates
 }
 
 export interface AppData {
@@ -268,7 +269,9 @@ export interface AppData {
 export interface Draft extends Omit<Txn, "id" | "createdAt" | "source"> {
   key: string;
   include: boolean;
-  duplicateOf?: string | null;
+  duplicateOf?: string | null; // a saved txn id, another draft's key, or "card" for a card lump sum
+  dupReason?: string; // why it was taken out, in Hebrew
+  dupSure?: boolean;
   question?: string | null;
   fixedMatch?: string | null;
   learned?: boolean; // category came from a learned rule

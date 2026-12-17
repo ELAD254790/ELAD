@@ -10,6 +10,7 @@ import { Donut, PaceChart, SegBar } from "../charts/charts";
 import { CatBadge, Delta, Money, toast } from "../components/ui";
 import { StatusCard, IndexCard, useCountUp } from "../components/Meters";
 import { MonthNav } from "../components/MonthNav";
+import { DupBanner, DupCleaner } from "../components/DupCleaner";
 import { TxnRow } from "../components/TxnRow";
 import { WorthQuick } from "../components/WorthQuick";
 import { GettingStarted, MonthClose } from "../components/MonthClose";
@@ -56,6 +57,7 @@ export default function Home() {
   const sts = useMemo(() => safeToSpend(d, month), [d, month]);
   const insights = useMemo(() => buildInsights(d, month), [d, month]);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  const [dupOpen, setDupOpen] = useState(false);
   const [hoverCat, setHoverCat] = useState<string | null>(null);
   const openCat = (c: string) => {
     setIntent({ type: "category", id: c });
@@ -121,6 +123,8 @@ export default function Home() {
         <MonthNav />
       </div>
 
+      <DupBanner onOpen={() => setDupOpen(true)} />
+      {dupOpen && <DupCleaner onClose={() => setDupOpen(false)} />}
       {isCurrent && <QuickAdd />}
       {isCurrent && <GettingStarted d={d} />}
       {isCurrent && <MonthClose d={d} />}

@@ -16,6 +16,7 @@ import { MonthNav } from "../components/MonthNav";
 import { CatBadge, Money, Sheet, toast } from "../components/ui";
 import { CategoryPicker, searchCategories } from "../components/CategoryPicker";
 import { merchantIndex } from "../lib/memory";
+import { DupBanner, DupCleaner } from "../components/DupCleaner";
 
 export default function Activity() {
   const d = useData();
@@ -34,9 +35,11 @@ export default function Activity() {
   const ai = useAI();
   const [sugBusy, setSugBusy] = useState(false);
   const [sugs, setSugs] = useState<CatSuggestion[] | null>(null);
+  const [dupOpen, setDupOpen] = useState(false);
 
   useEffect(() => {
     const i = takeIntent();
+    if (i?.type === "dups") setDupOpen(true);
     if (i?.type === "filter") {
       if (i.category) setCat(i.category);
       if (i.date) setDay(i.date);
@@ -126,6 +129,8 @@ export default function Activity() {
         {scope === "month" && <MonthNav />}
       </div>
 
+      <DupBanner onOpen={() => setDupOpen(true)} />
+      {dupOpen && <DupCleaner onClose={() => setDupOpen(false)} />}
       <div className="row wrap" style={{ marginBottom: 14 }}>
         <div style={{ position: "relative", flex: "1 1 240px" }}>
           <Search size={18} style={{ position: "absolute", insetInlineStart: 12, top: 14, color: "var(--muted)" }} />

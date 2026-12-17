@@ -13,7 +13,10 @@ export function AppDownload({ install }: { install?: React.ReactNode }) {
     try {
       const res = await fetch(new URL("matzpen.html", location.href));
       if (!res.ok) throw new Error(String(res.status));
-      const blob = new Blob([await res.arrayBuffer()], { type: "text/html" });
+      const buf = await res.arrayBuffer();
+      // the whole app is ~3.6MB; a small page here means the server answered with something else
+      if (buf.byteLength < 500_000) throw new Error("not the app file");
+      const blob = new Blob([buf], { type: "text/html" });
       const r = await saveFile("matzpen.html", blob);
       if (r === "saved") toast("מצפן ירד כקובץ. פתח את matzpen.html בדפדפן — והוא עובד גם בלי אינטרנט.");
       else if (r === "declined") toast("ההורדה בוטלה");

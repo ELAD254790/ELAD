@@ -12,7 +12,8 @@ import { CatButton, searchCategories } from "../components/CategoryPicker";
 import { CatBadge, CatIcon, Money, toast, Empty } from "../components/ui";
 import { TxnEditor, KIND_LABEL } from "../components/TxnEditor";
 import { ils, shortDate, todayStr, uid, monthOf, monthName, currentMonth } from "../lib/format";
-import { safeToSpend } from "../lib/analytics";
+import { allTxns, safeToSpend } from "../lib/analytics";
+import { matchExisting } from "../lib/dupes";
 import { Bars } from "../charts/charts";
 import { WorthQuick } from "../components/WorthQuick";
 
@@ -189,6 +190,20 @@ export default function Capture() {
     }
   };
 
+  // while reviewing, the books can change under us (another window saved the same statement): re-check
+  useEffect(() => {
+    if (phase !== "review") return;
+    const open = drafts.filter((x) => !x.duplicateOf && x.include);
+    if (!open.length) return;
+    const hits = matchExisting(open, allTxns(d), d);
+    const sure = [...hits].filter(([, h]) => h.sure);
+    if (!sure.length) return;
+    const byKey = new Map(sure.map(([i, h]) => [open[i].key, h]));
+    setDrafts((list) => list.map((x) => (byKey.has(x.key) ? { ...x, include: false, duplicateOf: byKey.get(x.key)!.of.id, dupReason: byKey.get(x.key)!.reason, dupSure: true } : x)));
+    toast(`${sure.length} מהשורות נשמרו בינתיים ממקום אחר — הוצאתי אותן כדי שלא ייספרו פעמיים`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d, phase]);
+
   const include = drafts.filter((x) => x.include);
   const totals = useMemo(() => {
     let spend = 0,
@@ -201,12 +216,28 @@ export default function Capture() {
     return { spend, income };
   }, [include]);
 
+  const [saving, setSaving] = useState(false);
   const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await doSave();
+    } finally {
+      setSaving(false);
+    }
+  };
+  const doSave = async () => {
     const batch = uid("b");
     const src: Txn["source"] = files.length ? "screenshot" : "text";
-    const txns = include.map((x) => draftToTxn(x, src, batch));
+    // last look at the books as they are NOW: another window or device may have saved the same statement meanwhile
+    const fresh = store.state.data;
+    const open = include.filter((x) => !x.duplicateOf);
+    const late = new Set<string>();
+    for (const [i, hit] of matchExisting(open, allTxns(fresh), fresh)) if (hit.sure) late.add(open[i].key);
+    const keep = include.filter((x) => !late.has(x.key));
+    const txns = keep.map((x) => draftToTxn(x, src, batch));
     if (txns.length) await store.upsertTxns(txns, `הוספת ${txns.length} תנועות`);
-    await store.learn(include.filter((x) => x.kind === "expense" || x.kind === "refund").map((x) => ({ merchant: x.merchant, category: x.category, necessity: x.necessity, about: abouts[normalizeMerchant(x.merchant)] })));
+    await store.learn(keep.filter((x) => x.kind === "expense" || x.kind === "refund").map((x) => ({ merchant: x.merchant, category: x.category, necessity: x.necessity, about: abouts[normalizeMerchant(x.merchant)] })));
     if (result?.payslip) {
       const m = txns.find((t) => t.kind === "income" && t.category === "salary")?.date ?? todayStr();
       await store.savePayslip(monthOf(m), result.payslip);
@@ -215,7 +246,7 @@ export default function Capture() {
     setPhase("done");
     setFiles([]);
     setNote("");
-    toast(`נשמרו ${txns.length} תנועות`, {
+    toast(`נשמרו ${txns.length} תנועות${late.size ? ` · ${late.size} כבר היו שמורות ולא נוספו שוב` : ""}`, {
       label: "בטל",
       run: async () => {
         await store.undo();
@@ -325,6 +356,20 @@ export default function Capture() {
           {result?.statementTotal ? <Reconcile total={result.statementTotal} drafts={drafts} /> : null}
         </div>
 
+        {(() => {
+          const saved = drafts.filter((x) => x.duplicateOf && x.duplicateOf !== "card" && x.dupSure !== false && !drafts.some((y) => y.key === x.duplicateOf));
+          if (saved.length < 3 || saved.length < drafts.length * 0.6) return null;
+          const fresh = drafts.filter((x) => !x.duplicateOf).length;
+          return (
+            <div className="banner info" style={{ marginBottom: 14 }}>
+              <Copy size={18} />
+              <span>
+                <b>נראה שהדף הזה כבר הועלה.</b> {saved.length} מתוך {drafts.length} השורות כבר שמורות אצלך, אז הוצאתי אותן.{" "}
+                {fresh ? `נשארו ${fresh} חדשות לשמירה.` : "אין כאן שום דבר חדש."}
+              </span>
+            </div>
+          );
+        })()}
         <AskUnknown
           drafts={drafts}
           answered={answered}
@@ -361,8 +406,8 @@ export default function Capture() {
               </div>
               <div className="muted">התיקונים שלך נלמדים לפעם הבאה</div>
             </div>
-            <button className="btn accent" onClick={save} disabled={!include.length && !result?.payslip}>
-              <Check size={18} /> אשר ושמור
+            <button className="btn accent" onClick={save} disabled={saving || (!include.length && !result?.payslip)}>
+              <Check size={18} /> {saving ? "שומר…" : "אשר ושמור"}
             </button>
           </div>
         </div>
@@ -614,10 +659,11 @@ function DraftRow({ x, onToggle, onEdit, onPatch }: { x: Draft; onToggle: () => 
           {x.share !== undefined && x.share < 1 && <span className="chip">החלק שלי {Math.round(x.share * 100)}%</span>}
           {x.fixedMatch && <span className="chip">קבועה</span>}
           {x.learned ? <span className="chip good">מהזיכרון</span> : known ? <span className="chip good">מוכר</span> : null}
-          {x.duplicateOf && <span className="chip warn">כבר קיים</span>}
+          {x.duplicateOf && <span className="chip warn">{x.duplicateOf === "card" ? "חיוב כרטיס — כבר בפירוט" : x.dupSure === false ? "אולי כפול" : "כבר קיים"}</span>}
           {low && <span className="chip warn">לא בטוח</span>}
           {x.note && <span className="small muted">· {x.note}</span>}
         </div>
+        {x.duplicateOf && x.dupReason && !x.include && <div className="small muted dup-why">{x.dupReason}</div>}
       </button>
       <div style={{ textAlign: "end" }}>
         <Money v={sign * x.amount} className={sign > 0 ? "good" : ""} />

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { mergeInto } from "./dupes";
 import type {
   Account,
   AppData,
@@ -302,6 +303,20 @@ class Store {
       entries.push([`m-${m.month}`, { ...m, txns: m.txns.filter((t) => !set.has(t.id)), updatedAt: Date.now() } as unknown as DocBody]);
     }
     return this.writeDocs(entries, ids.length > 1 ? `מחיקת ${ids.length} תנועות` : "מחיקת תנועה");
+  }
+
+  /** Remove copies counted twice, in one undoable step; what the removed copies carried (a note, a tag) moves to the kept one. */
+  removeDuplicates(groups: { keep: Txn | null; remove: Txn[] }[]) {
+    const drop = new Set(groups.flatMap((g) => g.remove.map((t) => t.id)));
+    const merged = new Map<string, Txn>();
+    for (const g of groups) if (g.keep) merged.set(g.keep.id, mergeInto(merged.get(g.keep.id) ?? g.keep, g.remove));
+    const entries: [string, DocBody | null][] = [];
+    for (const m of Object.values(this.state.data.months)) {
+      if (!m.txns.some((t) => drop.has(t.id) || merged.has(t.id))) continue;
+      const txns = m.txns.filter((t) => !drop.has(t.id)).map((t) => merged.get(t.id) ?? t);
+      entries.push([`m-${m.month}`, { ...m, txns, updatedAt: Date.now() } as unknown as DocBody]);
+    }
+    return this.writeDocs(entries, drop.size === 1 ? "הסרת כפילות" : `הסרת ${drop.size} כפילויות`);
   }
 
   savePayslip(month: string, payslip: Payslip | null) {

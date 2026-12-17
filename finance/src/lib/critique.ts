@@ -1,9 +1,10 @@
 /* The built-in critique: for every category, a verdict with the full reasoning, from the person's own numbers.
  * No AI needed — it is always there, and the AI report goes deeper on top of it. */
 import type { AppData, Txn } from "./types";
-import { CAT, catLabel, normalizeMerchant } from "./categories";
+import { CAT, catLabel } from "./categories";
 import { addMonths, currentMonth, daysInMonth, ils, monthOf, parseDate, pct, todayStr } from "./format";
 import { futureValue, monthSummary, monthsWithData, spendValue } from "./analytics";
+import { doubleCharges } from "./dupes";
 
 export type Tier = "must" | "should" | "can" | "keep" | "protect";
 
@@ -145,18 +146,9 @@ export function critique(d: AppData): Critique {
   const cats = new Map<string, number>();
   for (const x of sums) for (const [c, v] of Object.entries(x.s.byCategory)) cats.set(c, (cats.get(c) ?? 0) + (v * x.f) / n);
 
-  // the same bill twice in a month
+  // the same bill twice in a month (not a habit, not a copy of an import)
   const doubles = new Map<string, number>();
-  for (const m of months) {
-    const seen = new Map<string, Txn[]>();
-    for (const t of d.months[m]?.txns ?? []) {
-      if (t.kind !== "expense" || (t.installment && t.installment.total > 1)) continue;
-      if (!["subscriptions", "telecom", "insurance", "fitness", "utilities"].includes(t.category) && !t.fixedId) continue;
-      const k = `${normalizeMerchant(t.merchant)}|${Math.round(t.amount)}`;
-      seen.set(k, [...(seen.get(k) ?? []), t]);
-    }
-    for (const list of seen.values()) if (list.length > 1) doubles.set(list[0].category, (doubles.get(list[0].category) ?? 0) + list[0].amount * (list.length - 1));
-  }
+  for (const m of months) for (const dc of doubleCharges(d, m)) doubles.set(dc.category, (doubles.get(dc.category) ?? 0) + dc.amount * (dc.count - 1));
 
   const items: CritiqueItem[] = [];
   for (const [c, monthly] of cats) {
