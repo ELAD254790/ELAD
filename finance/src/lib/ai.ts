@@ -41,6 +41,8 @@ import {
 import { addMonths, currentMonth, monthName, todayStr, uid } from "./format";
 import { findRule } from "./memory";
 import { cardMirror, matchExisting, scanDuplicates } from "./dupes";
+import { journey, portfolioGoal } from "./journey";
+import { dischargeExtras, soldierContext } from "./soldier";
 import { ISRAEL_FACTS, principlesForPrompt } from "./knowledge";
 
 const r0 = (n: number) => Math.round(n);
@@ -149,7 +151,7 @@ READING RULES
   • expense — money spent.
   • refund — a credit/return (זיכוי, ביטול עסקה, negative amount on a card statement).
   • income — salary (משכורת), transfers received, benefits, freelance payments.
-  • investment — money moved to the user's own savings/investments (deposit to brokerage, קופת גמל, פיקדון, קרן כספית).
+  • investment — money moved to the user's own savings/investments: a deposit or transfer to a brokerage / trading account, קופת גמל (להשקעה), פיקדון, קרן כספית, or any transfer the user's explanation or the row's note calls השקעה/השקעות/תיק (category "invest").
   • transfer — moving money between the user's own accounts, or the bank line that pays off the credit card in one lump sum (e.g. "ישראכרט", "מקס", "כאל", "לאומי קארד" monthly charge on a bank statement). These must not count as spending.
 - Bank statements: חובה = money out, זכות = money in. Credit-card statements: positive = expense, negative/זיכוי = refund.
 - Bit / PayBox / העברה with no explanation → category "transfers". If the explanation says what it was for, use that category and put the explanation in note.
@@ -512,6 +514,13 @@ export function financeContext(d: AppData, month: string, opts: { maxTxns?: numb
   return {
     month,
     monthName: monthName(month),
+    lifeStage: soldierContext(d),
+    portfolioGoal: (() => {
+      const g = portfolioGoal(d);
+      if (!g) return null;
+      const j = journey(d, g, dischargeExtras(d));
+      return { target: g.target, now: Math.round(j.current), monthlyPace: Math.round(j.monthly), assumedReturn: j.rate, eta: j.eta, ageAtEta: j.ageAt, bestLevers: j.levers.map((l) => ({ what: l.label, perMonth: Math.round(l.monthly), monthsSooner: l.monthsSooner === Infinity ? "makes it reachable" : l.monthsSooner })) };
+    })(),
     // rows the app believes are counted twice and the person has not cleaned yet: totals are inflated by this much
     ...(dupes.length ? { suspectedDuplicates: { rows: dupes.reduce((a, g) => a + g.remove.length, 0), inflatesSpendingBy: Math.round(dupes.reduce((a, g) => a + g.amount, 0)), note: "Say so once and judge the month as if they were gone; suggest the 'כפילויות' cleaner." } } : {}),
     profile: d.profile

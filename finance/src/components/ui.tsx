@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeftRight,
   Baby,
@@ -118,7 +119,8 @@ export function Sheet({ title, onClose, children, wide }: { title: ReactNode; on
     first?.focus({ preventScroll: true });
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return (
+  // rendered on <body>: a sheet opened from inside an animated card must not be trapped in that card's box
+  return createPortal(
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" ref={ref} style={wide ? { width: "min(760px,100%)" } : undefined}>
         <div className="sheet-head">
@@ -129,7 +131,8 @@ export function Sheet({ title, onClose, children, wide }: { title: ReactNode; on
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

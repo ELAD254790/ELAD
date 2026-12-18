@@ -2564,3 +2564,235 @@ td.num {
   color: var(--bad);
   background: color-mix(in srgb, var(--bad) 12%, transparent);
 }
+
+/* the journey to a portfolio goal */
+.journey-card {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  text-align: start;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  border: 1px solid var(--line-2);
+  background: radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--lime) 26%, transparent), transparent 60%), var(--surface);
+}
+.journey-card.prompt {
+  cursor: default;
+}
+.journey-card .eyebrow {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.journey-big {
+  display: block;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-top: 2px;
+}
+.journey-pct {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--on-lime);
+  background: var(--lime);
+  padding: 4px 10px;
+  border-radius: 999px;
+  align-self: start;
+}
+.journey-track {
+  position: relative;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: visible;
+}
+.journey-track > i {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--forest-2), var(--lime));
+  animation: grow-x 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transform-origin: right;
+}
+.journey-track > span {
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 18px;
+  margin-inline-start: -2px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.journey-track > span.on {
+  background: var(--forest-2);
+}
+.journey-hero {
+  border-radius: var(--radius-lg);
+  padding: 26px;
+  color: #eafff1;
+  background: radial-gradient(70% 120% at 100% 0%, rgba(189, 245, 99, 0.24), transparent 60%), linear-gradient(140deg, #0f4a39, #0a2a21);
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 22px;
+  box-shadow: var(--shadow-lg);
+}
+.journey-hero h2 {
+  font-size: clamp(36px, 6vw, 56px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  margin: 4px 0;
+  color: #fff;
+}
+.journey-hero p {
+  margin: 0 0 8px;
+}
+.journey-hero .eyebrow {
+  color: var(--lime);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.journey-eta {
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--lime);
+}
+.journey-hero .btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.journey-miles {
+  display: grid;
+  gap: 8px;
+  align-content: center;
+}
+.journey-miles > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+}
+.journey-miles > div.on {
+  background: rgba(189, 245, 99, 0.18);
+  border-color: rgba(189, 245, 99, 0.4);
+}
+.journey-miles b {
+  color: #fff;
+}
+.lever {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.lever.grant {
+  background: color-mix(in srgb, var(--lime) 22%, var(--surface));
+  margin-bottom: 10px;
+}
+.lever-gain {
+  font-weight: 800;
+  font-size: 13.5px;
+  color: var(--good);
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .journey-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px;
+  }
+}
+
+/* money waiting at discharge */
+.money-waiting {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.mw-head {
+  padding: 22px;
+  color: #fff;
+  background: radial-gradient(70% 140% at 0% 0%, rgba(255, 194, 61, 0.35), transparent 60%), linear-gradient(140deg, #13604a, #0d3a2d);
+}
+.mw-head .eyebrow {
+  color: var(--sun);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.mw-head h2 {
+  margin: 4px 0;
+  font-size: 34px;
+  font-weight: 800;
+  color: #fff;
+}
+.mw-head p {
+  margin: 0 0 4px;
+}
+.mw-list {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+}
+.mw-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+}
+.mw-item + .mw-item {
+  border-top: 1px solid var(--line-2);
+}
+.mw-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--sun) 22%, var(--surface));
+  color: #9a6300;
+}
+.service-fields {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.updated-to {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 8px !important;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  background: color-mix(in srgb, var(--lime) 30%, var(--surface));
+  color: var(--ink);
+}
+
+.journey-hero h2,
+.mw-head h2 {
+  display: block;
+}
+.journey-hero .eyebrow,
+.mw-head .eyebrow {
+  display: flex;
+}

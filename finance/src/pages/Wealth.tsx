@@ -6,6 +6,9 @@ import { currentMonth, ils, ilsShort, monthShort, todayStr, uid } from "../lib/f
 import type { Account, AccountType } from "../lib/types";
 import { Field, Money, NumInput, Sheet, Switch, toast } from "../components/ui";
 import { AreaChart, SegBar } from "../charts/charts";
+import { JourneyPanel } from "../components/Journey";
+import { currentValue, investPace, portfolioGoal } from "../lib/journey";
+import { MoneyWaiting } from "../components/Soldier";
 
 export const ACCOUNT_TYPES: Record<AccountType, { label: string; liquid: boolean; group: "liquid" | "invest" | "long" | "debt" | "other" }> = {
   checking: { label: "עובר ושב", liquid: true, group: "liquid" },
@@ -71,8 +74,12 @@ export default function Wealth() {
   const [monthly, setMonthly] = useState<number | undefined>(undefined);
   const [ret, setRet] = useState(5);
   const [years, setYears] = useState(20);
-  const S = start ?? Math.round(nw.invested + nw.longTerm);
-  const M = monthly ?? Math.round(monthlySave);
+  // start from what is really invested (accounts, or the journey's portfolio) and the pace actually kept
+  const pg = portfolioGoal(d);
+  const invNow = nw.invested + nw.longTerm || (pg ? currentValue(d, pg).value : 0);
+  const pace = investPace(d).monthly;
+  const S = start ?? Math.round(invNow);
+  const M = monthly ?? Math.round(pg?.monthly ?? (pace || monthlySave));
   const proj = useMemo(() => projectionSeries(S, M, ret / 100, years), [S, M, ret, years]);
   const fire = base.spend * 12 * 25;
   const ytf = base.spend ? yearsToFreedom(S, M, base.spend, ret / 100) : null;
@@ -84,12 +91,21 @@ export default function Wealth() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>
-            שווי נקי <span className="money">{ils(nw.net)}</span>
-          </h1>
-          <p>
-            נכסים {ils(nw.assets)} · חובות {ils(nw.debts)} · נזיל {ils(nw.liquid)}
-          </p>
+          {d.accounts.length ? (
+            <>
+              <h1>
+                שווי נקי <span className="money">{ils(nw.net)}</span>
+              </h1>
+              <p>
+                נכסים {ils(nw.assets)} · חובות {ils(nw.debts)} · נזיל {ils(nw.liquid)}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1>הון והשקעות</h1>
+              <p>המסע ליעד, כסף שמחכה לך, ותחזית. הוסף חשבונות כדי לראות גם שווי נקי.</p>
+            </>
+          )}
         </div>
         <button
           className="btn accent"
@@ -98,6 +114,9 @@ export default function Wealth() {
           <Plus size={18} /> חשבון / נכס
         </button>
       </div>
+
+      <JourneyPanel />
+      <MoneyWaiting />
 
       {d.accounts.length === 0 ? (
         <div className="empty">

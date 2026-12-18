@@ -482,7 +482,7 @@ function Budget() {
 
 // =====================================================================================
 
-const GOAL_KINDS: Record<Goal["kind"], string> = { emergency: "כרית ביטחון", purchase: "קנייה", travel: "טיול", home: "דירה", freedom: "חופש כלכלי", other: "אחר" };
+const GOAL_KINDS: Record<Goal["kind"], string> = { emergency: "כרית ביטחון", purchase: "קנייה", travel: "טיול", home: "דירה", freedom: "חופש כלכלי", portfolio: "תיק השקעות", other: "אחר" };
 
 function Goals() {
   const d = useData();

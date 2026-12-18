@@ -1,6 +1,7 @@
 /* Deterministic insights for the home feed. Each carries an optional action id the page wires up. */
 import type { AppData } from "./types";
 import {
+  allTxns,
   anomalies,
   budgetLines,
   checkCommitment,
@@ -16,6 +17,8 @@ import {
 } from "./analytics";
 import { catLabel, normalizeMerchant } from "./categories";
 import { doubleCharges } from "./dupes";
+import { looksLikeInvesting } from "./journey";
+import { looksLikeSoldier } from "./soldier";
 import { addMonths, currentMonth, ils, monthName, parseDate, todayStr } from "./format";
 
 export type InsightTone = "hot" | "bad" | "good" | "info";
@@ -23,7 +26,9 @@ export type InsightAction =
   | { kind: "go"; to: string; label: string }
   | { kind: "add-fixed"; label: string; merchant: string; amount: number; category: string; every: 1 | 2 }
   | { kind: "prefill"; label: string; text: string }
-  | { kind: "update-fixed"; label: string; fixedId: string; amount: number };
+  | { kind: "update-fixed"; label: string; fixedId: string; amount: number }
+  | { kind: "mark-invest"; label: string; ids: string[] }
+  | { kind: "set-soldier"; label: string };
 
 export interface Insight {
   id: string;
@@ -41,6 +46,33 @@ export function buildInsights(d: AppData, month: string): Insight[] {
   const s = monthSummary(d, month);
   const today = todayStr();
   const day = parseDate(today).getDate();
+
+  // money that went to investing but was saved as a transfer: the savings rate and the journey never saw it
+  const hidden = allTxns(d).filter(looksLikeInvesting);
+  if (hidden.length) {
+    const sum = hidden.reduce((a, t) => a + t.amount, 0);
+    out.push({
+      id: `invest-${hidden.map((t) => t.id).join("-").slice(0, 40)}`,
+      tone: "good",
+      icon: "coins",
+      title: hidden.length === 1 ? `${ils(sum)} ל"${hidden[0].note || hidden[0].merchant}" — זו השקעה?` : `${hidden.length} העברות (${ils(sum)}) נראות כמו השקעה`,
+      body: "הן נשמרו כהעברה רגילה, אז שיעור החיסכון והמסע ליעד לא ספרו אותן. סימון כהשקעה מתקן את זה.",
+      actions: [{ kind: "mark-invest", label: "לסמן כהשקעה", ids: hidden.map((t) => t.id) }],
+      weight: 92,
+    });
+  }
+
+  if (looksLikeSoldier(d)) {
+    out.push({
+      id: "soldier",
+      tone: "info",
+      icon: "shield",
+      title: "יש כאן משכורת של שירות סדיר",
+      body: "יש משכורת צבאית בתנועות. אם תסמן — היועץ יתחשב בזה, ותראה כמה מענק ופיקדון מחכים לך בשחרור ומה לא כדאי להפסיד בדרך.",
+      actions: [{ kind: "set-soldier", label: "כן, אני בשירות" }],
+      weight: 90,
+    });
+  }
 
   if (s.count === 0) {
     out.push({

@@ -3,6 +3,7 @@ import { Check, X } from "lucide-react";
 import { PRINCIPLES, ISRAEL_FACTS } from "../lib/knowledge";
 import { useData } from "../lib/store";
 import { standings } from "../lib/standing";
+import { MoneyWaiting } from "../components/Soldier";
 
 export default function Learn() {
   const d = useData();
@@ -17,6 +18,7 @@ export default function Learn() {
           <p>לא חוקים לקמצנים — כללים שמבדילים בין מי שהכסף עובד בשבילו לבין מי שעובד בשביל הכסף.{judged.length ? ` אצלך: ${ok} מתוך ${judged.length} מתקיימים.` : ""}</p>
         </div>
       </div>
+      <MoneyWaiting />
       <div className="panel" style={{ marginBottom: 26 }}>
         <h3>מספרים שכדאי להכיר (ישראל, דצמבר 2026)</h3>
         <ul style={{ margin: 0, paddingInlineStart: 18, display: "grid", gap: 6, fontSize: 15 }}>

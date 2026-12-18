@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { store, useStore } from "../lib/store";
 import type { Profile, Tone } from "../lib/types";
 import { Brand, Field, NumInput, Seg } from "../components/ui";
+import { ServiceFields } from "../components/Soldier";
 
 export const TONE_INFO: Record<Tone, { name: string; desc: string; sample: string }> = {
   gentle: { name: "מאמן תומך", desc: "אמת, אבל בעדינות ועם עידוד", sample: "חודש לא רע בכלל. יש מקום לשפר במשלוחים — בוא ננסה להוריד קצת." },
@@ -100,10 +101,12 @@ export default function Welcome() {
                   { v: "self", l: "עצמאי" },
                   { v: "both", l: "גם וגם" },
                   { v: "student", l: "סטודנט" },
+                  { v: "soldier", l: "בשירות סדיר" },
                   { v: "other", l: "אחר" },
                 ]}
               />
             </Field>
+            {p.employment === "soldier" && <ServiceFields value={p.service ?? {}} onChange={(service) => up({ service })} />}
             <button className="btn primary" onClick={() => setStep(1)}>
               המשך <ArrowLeft size={18} />
             </button>

@@ -298,7 +298,7 @@ export function AreaChart({
     padB = 26,
     padR = 46;
   const vals = series.flatMap((s) => s.values.filter((v) => Number.isFinite(v)));
-  const max = niceMax(Math.max(1, ...vals));
+  const max = niceMax(Math.max(100, ...vals));
   const min = Math.min(0, ...vals);
   const iw = Math.max(10, w - padR);
   const ih = height - padT - padB;

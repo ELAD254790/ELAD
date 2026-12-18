@@ -130,9 +130,19 @@ export interface Goal {
   saved: number;
   deadline?: string; // YYYY-MM
   priority: 1 | 2 | 3;
-  kind: "emergency" | "purchase" | "travel" | "home" | "freedom" | "other";
+  kind: "emergency" | "purchase" | "travel" | "home" | "freedom" | "portfolio" | "other";
   note?: string;
+  savedAt?: string; // YYYY-MM-DD when `saved` was last set by hand; investing after it adds up on its own
+  monthly?: number; // planned monthly contribution (else: what the person actually invests)
+  rate?: number; // assumed yearly return for the projection, e.g. 0.06
+  includeGrant?: boolean; // count the discharge grant as invested when it arrives
   createdAt: number;
+}
+
+export interface Service {
+  start?: string; // YYYY-MM enlisted
+  end?: string; // YYYY-MM expected discharge
+  track?: "combat" | "support" | "rear"; // לוחם / תומך לחימה / עורפי — sets the grant and deposit rates
 }
 
 export interface Profile {
@@ -146,7 +156,8 @@ export interface Profile {
   tone: Tone;
   values: string; // what money is for, what you love spending on
   painPoints?: string; // what you want to fix
-  employment: "employee" | "self" | "both" | "student" | "other";
+  employment: "employee" | "self" | "both" | "student" | "soldier" | "other";
+  service?: Service; // mandatory military / national service, for soldiers
   address?: "m" | "f"; // how the advisor addresses the person in Hebrew
   payday?: number;
   onboarded: boolean;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers, FileText, Sheet as SheetIcon, HelpCircle } from "lucide-react";
+import { CalendarCheck, Check, ClipboardPaste, ImagePlus, Mic, PenLine, ScanText, Sparkles, X, CircleAlert, Copy, Repeat, Layers, FileText, Sheet as SheetIcon, HelpCircle } from "lucide-react";
 import { ACCEPT, chunkText, fileKind, normalizeImage, preparePdf, prepareSheet, type PreparedFile } from "../lib/files";
 import { store, useData } from "../lib/store";
 import { useAI, useDictation, takeIntent } from "../lib/services";
@@ -30,6 +30,14 @@ type Phase = "compose" | "reading" | "review" | "done";
 
 export default function Capture() {
   const d = useData();
+  // the newest transaction that came from a statement: where the next upload should start
+  const lastSaved = useMemo(
+    () =>
+      allTxns(d)
+        .filter((t) => t.source === "screenshot" || t.source === "import")
+        .reduce((m, t) => (t.date > m ? t.date : m), ""),
+    [d],
+  );
   const ai = useAI();
   const dict = useDictation();
   const [phase, setPhase] = useState<Phase>("compose");
@@ -439,6 +447,11 @@ export default function Capture() {
         <div>
           <h1>מה הוצאת?</h1>
           <p>צילומי מסך מהבנק, מהאשראי, מביט או קבלות — ושורה אחת של הסבר. Claude עושה את השאר.</p>
+          {lastSaved && (
+            <p className="updated-to">
+              <CalendarCheck size={15} /> עודכן עד <b>{shortDate(lastSaved)}</b> — העלה מהתאריך הזה והלאה. חפיפה לא מזיקה: מה שכבר שמור מסונן לבד.
+            </p>
+          )}
         </div>
         <button className="btn ghost" onClick={() => setManual(true)}>
           <PenLine size={18} /> הוספה ידנית

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { TriangleAlert, CalendarClock, Check, Droplets, Repeat, ShieldCheck, Sparkles, TrendingUp, Coins, ArrowLeft, ArrowDownLeft, ArrowUpRight, PiggyBank, Percent } from "lucide-react";
 import { store, useData } from "../lib/store";
 import { go, setIntent, useMonth } from "../lib/services";
-import { baseline, monthSummary, safeToSpend, monthTxns, budgetLines, hourlyRate } from "../lib/analytics";
+import { baseline, monthSummary, safeToSpend, monthTxns, budgetLines, hourlyRate , allTxns } from "../lib/analytics";
 import { addMonths, currentMonth, daysInMonth, ils, ilsShort, monthName, parseDate, pct, todayStr, uid } from "../lib/format";
 import { catColor, catLabel } from "../lib/categories";
 import { buildInsights, type Insight, type InsightAction } from "../lib/insights";
@@ -11,6 +11,8 @@ import { CatBadge, Delta, Money, toast } from "../components/ui";
 import { StatusCard, IndexCard, useCountUp } from "../components/Meters";
 import { MonthNav } from "../components/MonthNav";
 import { DupBanner, DupCleaner } from "../components/DupCleaner";
+import { JourneyCard } from "../components/Journey";
+import { goalFromWords, portfolioGoal, wantsPortfolio } from "../lib/journey";
 import { TxnRow } from "../components/TxnRow";
 import { WorthQuick } from "../components/WorthQuick";
 import { GettingStarted, MonthClose } from "../components/MonthClose";
@@ -58,6 +60,7 @@ export default function Home() {
   const insights = useMemo(() => buildInsights(d, month), [d, month]);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [dupOpen, setDupOpen] = useState(false);
+  const showJourney = !!portfolioGoal(d) || (!!goalFromWords(d.profile?.painPoints) && wantsPortfolio(d.profile?.painPoints));
   const [hoverCat, setHoverCat] = useState<string | null>(null);
   const openCat = (c: string) => {
     setIntent({ type: "category", id: c });
@@ -92,6 +95,16 @@ export default function Home() {
         "עדכון סכום קבוע",
       );
       toast("הסכום עודכן", { label: "בטל", run: () => store.undo() });
+    } else if (a.kind === "mark-invest") {
+      const ids = new Set(a.ids);
+      const fixed = allTxns(d)
+        .filter((t) => ids.has(t.id))
+        .map((t) => ({ ...t, kind: "investment" as const, category: "invest", necessity: "save" as const }));
+      store.upsertTxns(fixed, "סימון כהשקעה");
+      toast(`${fixed.length === 1 ? "סומנה כהשקעה" : `${fixed.length} סומנו כהשקעה`} — שיעור החיסכון והמסע ליעד מתעדכנים`, { label: "בטל", run: () => store.undo() });
+    } else if (a.kind === "set-soldier") {
+      if (d.profile) store.saveProfile({ ...d.profile, employment: "soldier" });
+      toast("עודכן. כדי לראות מענק ופיקדון בשקלים — הגדר תאריכי שירות ומסלול", { label: "להגדרות", run: () => go("settings") });
     } else if (a.kind === "add-fixed") {
       store.saveFixed(
         [
@@ -218,7 +231,7 @@ export default function Home() {
 
         <div className="hero-side">
           <StatusCard d={d} month={month} />
-          <IndexCard d={d} />
+          {showJourney ? <JourneyCard /> : <IndexCard d={d} />}
         </div>
       </div>
 

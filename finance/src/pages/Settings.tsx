@@ -9,6 +9,7 @@ import { catLabel, CATEGORIES } from "../lib/categories";
 import { Field, NumInput, Seg, Sheet, Switch, toast } from "../components/ui";
 import { TONE_INFO } from "./Welcome";
 import { AppDownload } from "../components/AppDownload";
+import { ServiceFields } from "../components/Soldier";
 
 export default function Settings() {
   const s = useStore();
@@ -77,6 +78,21 @@ export default function Settings() {
           <Field label="מה אתה רוצה לשנות">
             <textarea id="st-pain" className="textarea" value={p.painPoints ?? ""} onChange={(e) => up({ painPoints: e.target.value })} />
           </Field>
+          <Field label="תעסוקה">
+            <Seg<Profile["employment"]>
+              value={p.employment}
+              onChange={(v) => up({ employment: v })}
+              options={[
+                { v: "employee", l: "שכיר" },
+                { v: "self", l: "עצמאי" },
+                { v: "both", l: "גם וגם" },
+                { v: "student", l: "סטודנט" },
+                { v: "soldier", l: "בשירות סדיר" },
+                { v: "other", l: "אחר" },
+              ]}
+            />
+          </Field>
+          {p.employment === "soldier" && <ServiceFields value={p.service ?? {}} onChange={(service) => up({ service })} />}
           <Field label="פנייה">
             <Seg
               value={p.address ?? "m"}
